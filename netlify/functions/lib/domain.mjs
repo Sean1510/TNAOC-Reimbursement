@@ -23,6 +23,26 @@ export const RESULT_COLUMNS = [
   "status",
 ];
 
+const CBS_INVOICE_COLUMNS = [
+  "Invoice No", "Vendor", "Invoice Type", "SapId", "Issue Date", "Due Date",
+  "Tax Date", "Net Amt", "Tax Amt", "Total Amt", "Currency", "Local Net Amt",
+  "Local Tax Amt", "Local Total Amt", "Disb invoice", "BL No", "Shipowner", "JO",
+  "JO Amount", "Local Amount", "Activity date", "Status", "Workflow", "Rejected",
+  "Data Source", "E-Invoice", "E-mail Send Status", "Sync Status", "PIC", "Remark",
+  "Creator", "Create Date", "Update Date", "UUID", "procInstId",
+];
+const CBS_INVOICE_NUMERIC_COLUMNS = new Set([
+  "Net Amt", "Tax Amt", "Total Amt", "Local Net Amt", "Local Tax Amt",
+  "Local Total Amt", "JO Amount", "Local Amount",
+]);
+const CBS_INVOICE_DATE_COLUMNS = new Set([
+  "Issue Date", "Due Date", "Tax Date", "Activity date",
+]);
+const CBS_INVOICE_TIMESTAMP_COLUMNS = new Set(["Create Date", "Update Date"]);
+const CBS_INVOICE_UPDATE_COLUMNS = [
+  "Status", "Workflow", "Rejected", "Update Date", "procInstId", "Sync Status", "PIC",
+];
+
 export function display(value) {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -522,4 +542,80 @@ export async function insertSpecialPayments(client, records) {
     throw error;
   }
   return records.length;
+}
+
+function normalizeCBSInvoice(record, index) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error(`CBS row ${index + 1} must be an object.`);
+  }
+  const values = {};
+  for (const column of CBS_INVOICE_COLUMNS) {
+    if (!(column in record)) throw new Error(`CBS row ${index + 1} is missing "${column}".`);
+    const raw = record[column];
+    if (raw === null || raw === undefined || String(raw).trim() === "") {
+      values[column] = null;
+      continue;
+    }
+    const value = String(raw).trim();
+    if (CBS_INVOICE_NUMERIC_COLUMNS.has(column)) {
+      if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) {
+        throw new Error(`CBS row ${index + 1} has an invalid "${column}" value.`);
+      }
+      const numeric = value.replace(/,/g, "");
+      values[column] = numeric;
+    } else if (CBS_INVOICE_DATE_COLUMNS.has(column)) {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        throw new Error(`CBS row ${index + 1} has an invalid "${column}" date.`);
+      }
+      values[column] = value;
+    } else if (CBS_INVOICE_TIMESTAMP_COLUMNS.has(column)) {
+      const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?$/.exec(value);
+      const date = match ? new Date(`${match[1]}T00:00:00.000Z`) : null;
+      if (!match || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== match[1] ||
+        Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] ?? 0) > 59) {
+        throw new Error(`CBS row ${index + 1} has an invalid "${column}" timestamp.`);
+      }
+      values[column] = value.replace("T", " ");
+    } else {
+      values[column] = value;
+    }
+  }
+  if (!values.UUID || values.UUID.length > 200) {
+    throw new Error(`CBS row ${index + 1} must have a valid UUID.`);
+  }
+  return values;
+}
+
+export async function upsertCBSInvoices(client, records) {
+  if (!Array.isArray(records) || !records.length) throw new Error("No CBS invoice rows were provided.");
+  if (records.length > 5000) throw new Error("Import no more than 5,000 CBS invoice rows at a time.");
+  const normalized = records.map(normalizeCBSInvoice);
+  const uuids = new Set();
+  for (const record of normalized) {
+    if (uuids.has(record.UUID)) throw new Error(`Duplicate CBS UUID "${record.UUID}" in this import.`);
+    uuids.add(record.UUID);
+  }
+
+  const columnSql = CBS_INVOICE_COLUMNS.map((column) => `"${column}"`).join(", ");
+  const updates = CBS_INVOICE_UPDATE_COLUMNS
+    .map((column) => `"${column}" = EXCLUDED."${column}"`)
+    .join(", ");
+  const batchSize = 100;
+  for (let offset = 0; offset < normalized.length; offset += batchSize) {
+    const batch = normalized.slice(offset, offset + batchSize);
+    const values = [];
+    const placeholders = batch.map((record, rowIndex) => {
+      const row = CBS_INVOICE_COLUMNS.map((column) => record[column]);
+      values.push(...row);
+      const start = rowIndex * CBS_INVOICE_COLUMNS.length + 1;
+      return `(${row.map((_, columnIndex) => `$${start + columnIndex}`).join(", ")})`;
+    });
+    await client.query(
+      `INSERT INTO "TNAOC"."CBSInvoices" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("UUID") DO UPDATE SET ${updates}`,
+      values,
+    );
+  }
+  return normalized.length;
 }

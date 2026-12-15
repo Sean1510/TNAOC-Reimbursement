@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import pg from "pg";
 import {
   findCombinedMatches,
@@ -7,6 +7,7 @@ import {
   insertSpecialPayments,
   normalizeAmount,
   parseInvoiceNumbers,
+  upsertCBSInvoices,
   updateDeliveryNote,
   updateMailDetails,
 } from "./lib/domain.mjs";
@@ -14,6 +15,11 @@ import {
 const { Pool } = pg;
 const COOKIE_NAME = "tnaoc_session";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const CBS_IMPORT_TOKEN_TTL_SECONDS = 10 * 60;
+const CBS_IMPORT_ORIGINS = new Set([
+  "https://cbsvim.lines.coscoshipping.com",
+  "https://cbsfbsso.lines.coscoshipping.com",
+]);
 let pool;
 
 function getPool() {
@@ -166,6 +172,24 @@ function requestPath(event) {
   return path.replace(/\/+$/, "") || "/";
 }
 
+function requestHeader(event, name) {
+  const key = name.toLocaleLowerCase("en-US");
+  return Object.entries(event.headers ?? {})
+    .find(([header]) => header.toLocaleLowerCase("en-US") === key)?.[1];
+}
+
+function cbsImportCorsHeaders(event) {
+  const origin = requestHeader(event, "origin");
+  if (!CBS_IMPORT_ORIGINS.has(origin)) return null;
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Max-Age": "300",
+    Vary: "Origin",
+  };
+}
+
 async function withClient(callback) {
   const client = await getPool().connect();
   try {
@@ -178,7 +202,16 @@ async function withClient(callback) {
 async function route(event) {
   const method = requestMethod(event);
   const path = requestPath(event);
-  if (method !== "GET" && !checkOrigin(event)) {
+  const cbsImportHeaders = path === "/api/cbs/import"
+    ? cbsImportCorsHeaders(event)
+    : null;
+  if (method === "OPTIONS" && path === "/api/cbs/import") {
+    return cbsImportHeaders
+      ? json(200, { allowed: true }, cbsImportHeaders)
+      : json(403, { error: "Request origin was not accepted." });
+  }
+  const isCBSImport = path === "/api/cbs/import" && method === "POST";
+  if (method !== "GET" && !checkOrigin(event) && !(isCBSImport && cbsImportHeaders)) {
     return json(403, { error: "Request origin was not accepted. Reload the app and try again." });
   }
   const body = method === "GET" ? {} : readBody(event);
@@ -205,8 +238,58 @@ async function route(event) {
     return json(200, { authenticated: false }, { "Set-Cookie": cookieHeader("", 0) });
   }
 
+  if (isCBSImport) {
+    const bearer = /^Bearer\s+([A-Za-z0-9_-]+)$/.exec(requestHeader(event, "authorization") ?? "");
+    if (!bearer) return json(401, { error: "A valid CBS import token is required." }, cbsImportHeaders);
+    if (!Array.isArray(body.records) || !body.records.length) {
+      return json(400, { error: "No CBS invoice rows were provided." }, cbsImportHeaders);
+    }
+
+    const tokenHash = createHash("sha256").update(bearer[1]).digest("hex");
+    const count = await withClient(async (client) => {
+      await client.query("BEGIN");
+      try {
+        const token = await client.query(
+          `UPDATE "TNAOC"."CBSImportTokens"
+           SET consumed_at = NOW()
+           WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+           RETURNING token_hash`,
+          [tokenHash],
+        );
+        if (!token.rowCount) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        const imported = await upsertCBSInvoices(client, body.records);
+        await client.query("COMMIT");
+        return imported;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    });
+    if (count === null) {
+      return json(401, { error: "CBS import token is invalid, expired, or already used." }, cbsImportHeaders);
+    }
+    return json(200, { count }, cbsImportHeaders);
+  }
+
   if (!isAuthenticated(event)) {
     return json(401, { error: "Please sign in to use the reimbursement workspace." });
+  }
+
+  if (path === "/api/cbs/import-token" && method === "POST") {
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    await withClient(async (client) => {
+      await client.query(`DELETE FROM "TNAOC"."CBSImportTokens"`);
+      await client.query(
+        `INSERT INTO "TNAOC"."CBSImportTokens" (token_hash, expires_at)
+         VALUES ($1, NOW() + INTERVAL '10 minutes')`,
+        [tokenHash],
+      );
+    });
+    return json(200, { token, expiresInSeconds: CBS_IMPORT_TOKEN_TTL_SECONDS });
   }
 
   if (path === "/api/parties" && method === "GET") {
@@ -296,6 +379,9 @@ export const handler = async (event) => {
     const databaseFailure = typeof error?.code === "string" &&
       (/^[0-9A-Z]{5}$/.test(error.code) || /^[A-Z][A-Z0-9_]+$/.test(error.code));
     const status = configFailure ? 503 : databaseFailure ? 500 : 400;
-    return json(status, { error: message });
+    const importHeaders = requestPath(event) === "/api/cbs/import"
+      ? cbsImportCorsHeaders(event)
+      : null;
+    return json(status, { error: message }, importHeaders ?? {});
   }
 };

@@ -5,6 +5,7 @@ import {
   findInProcess,
   normalizeAmount,
   parseInvoiceNumbers,
+  upsertCBSInvoices,
   validateDate,
 } from "../netlify/functions/lib/domain.mjs";
 
@@ -27,6 +28,70 @@ test("mail date accepts supported formats and rejects impossible dates", () => {
   assert.equal(validateDate("2/28/2026"), "2026-02-28");
   assert.throws(() => validateDate("2026-02-30", "mailed date"), /valid mailed date/);
   assert.throws(() => validateDate("", "mailed date", true), /Enter mailed date/);
+});
+
+test("CBS imports insert every invoice field and only update the seven mapped fields on UUID conflicts", async () => {
+  const columns = [
+    "Invoice No", "Vendor", "Invoice Type", "SapId", "Issue Date", "Due Date",
+    "Tax Date", "Net Amt", "Tax Amt", "Total Amt", "Currency", "Local Net Amt",
+    "Local Tax Amt", "Local Total Amt", "Disb invoice", "BL No", "Shipowner", "JO",
+    "JO Amount", "Local Amount", "Activity date", "Status", "Workflow", "Rejected",
+    "Data Source", "E-Invoice", "E-mail Send Status", "Sync Status", "PIC", "Remark",
+    "Creator", "Create Date", "Update Date", "UUID", "procInstId",
+  ];
+  const record = Object.fromEntries(columns.map((column) => [column, null]));
+  Object.assign(record, {
+    "Invoice No": "INV-1",
+    "Net Amt": "1,234.50",
+    "Issue Date": "2026-02-28",
+    Status: "Approved",
+    Workflow: "Complete",
+    Rejected: "N",
+    "Update Date": "2026-12-15 12:34:56",
+    "Sync Status": "Y",
+    PIC: "finance",
+    UUID: "uuid-1",
+    procInstId: "12345",
+  });
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [] };
+    },
+  };
+
+  assert.equal(await upsertCBSInvoices(client, [record]), 1);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /INSERT INTO "TNAOC"\."CBSInvoices"/);
+  assert.match(calls[0].sql, /ON CONFLICT \("UUID"\) DO UPDATE SET/);
+  assert.match(calls[0].sql, /"Status" = EXCLUDED\."Status"/);
+  assert.match(calls[0].sql, /"PIC" = EXCLUDED\."PIC"$/);
+  assert.doesNotMatch(calls[0].sql, /"Vendor" = EXCLUDED\."Vendor"/);
+  assert.equal(calls[0].values[columns.indexOf("Net Amt")], "1234.50");
+  assert.equal(calls[0].values[columns.indexOf("Issue Date")], "2026-02-28");
+  assert.equal(calls[0].values[columns.indexOf("Update Date")], "2026-12-15 12:34:56");
+});
+
+test("CBS imports reject invalid values and duplicate UUIDs before writing", async () => {
+  const columns = [
+    "Invoice No", "Vendor", "Invoice Type", "SapId", "Issue Date", "Due Date",
+    "Tax Date", "Net Amt", "Tax Amt", "Total Amt", "Currency", "Local Net Amt",
+    "Local Tax Amt", "Local Total Amt", "Disb invoice", "BL No", "Shipowner", "JO",
+    "JO Amount", "Local Amount", "Activity date", "Status", "Workflow", "Rejected",
+    "Data Source", "E-Invoice", "E-mail Send Status", "Sync Status", "PIC", "Remark",
+    "Creator", "Create Date", "Update Date", "UUID", "procInstId",
+  ];
+  const record = Object.fromEntries(columns.map((column) => [column, null]));
+  record.UUID = "uuid-1";
+  record["Issue Date"] = "2026-02-31";
+  let queries = 0;
+  const client = { async query() { queries += 1; return { rows: [] }; } };
+
+  await assert.rejects(upsertCBSInvoices(client, [record]), /invalid "Issue Date" date/);
+  record["Issue Date"] = null;
+  await assert.rejects(upsertCBSInvoices(client, [record, record]), /Duplicate CBS UUID/);
+  assert.equal(queries, 0);
 });
 
 test("regular payment search and in-process actions preserve reimbursement stages", async () => {

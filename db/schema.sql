@@ -41,6 +41,12 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."CBSInvoices" (
 CREATE INDEX IF NOT EXISTS "CBSInvoices_invoice_no_idx"
   ON "TNAOC"."CBSInvoices" ("Invoice No");
 
+CREATE TABLE IF NOT EXISTS "TNAOC"."CBSImportTokens" (
+  token_hash text PRIMARY KEY,
+  expires_at timestamptz NOT NULL,
+  consumed_at timestamptz
+);
+
 CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePool" (
   "Inv Code" text,
   "Inv No#" text PRIMARY KEY,

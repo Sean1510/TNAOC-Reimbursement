@@ -105,6 +105,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .import-rules { background: #f6f9fb; border-radius: 8px; padding: 16px 18px; margin-top: 20px; color: #536c80; font-size: 12px; line-height: 1.7; }
 .import-rules h3 { margin: 0 0 7px; color: #263f54; font: 700 13px Manrope, sans-serif; }
 .import-rules ul { margin: 0; padding-left: 18px; }
+.import-rules ol { margin: 0; padding-left: 18px; }
 .notice { border-radius: 8px; padding: 11px 13px; margin: 0 0 15px; font-size: 12px; line-height: 1.5; }
 .notice-error { border: 1px solid #f1d0cc; background: #fff4f2; color: #9a372d; }
 .notice-success { border: 1px solid #cde8d9; background: #f0fbf4; color: #26734a; }

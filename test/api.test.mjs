@@ -60,3 +60,30 @@ test("protected API endpoints reject requests without a session", async () => {
   const response = await request({ path: "/api/parties" });
   assert.equal(response.statusCode, 401);
 });
+
+test("CBS import accepts only the CBS browser origins and requires a one-time bearer token", async () => {
+  const preflight = await request({
+    method: "OPTIONS",
+    path: "/api/cbs/import",
+    headers: { origin: "https://cbsvim.lines.coscoshipping.com" },
+  });
+  assert.equal(preflight.statusCode, 200);
+  assert.equal(preflight.headers["Access-Control-Allow-Origin"], "https://cbsvim.lines.coscoshipping.com");
+  assert.match(preflight.headers["Access-Control-Allow-Headers"], /Authorization/);
+
+  const missingToken = await request({
+    method: "POST",
+    path: "/api/cbs/import",
+    headers: { origin: "https://cbsvim.lines.coscoshipping.com" },
+    body: { records: [{ UUID: "uuid-1" }] },
+  });
+  assert.equal(missingToken.statusCode, 401);
+
+  const rejectedOrigin = await request({
+    method: "POST",
+    path: "/api/cbs/import",
+    headers: { origin: "https://attacker.test" },
+    body: { records: [{ UUID: "uuid-1" }] },
+  });
+  assert.equal(rejectedOrigin.statusCode, 403);
+});

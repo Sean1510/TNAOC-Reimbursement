@@ -8,6 +8,7 @@ const TABS = [
   ["special", "Add Special Payment"],
   ["unmailed", "Unmailed Invoices"],
   ["notes", "Delivery Notes"],
+  ["cbsImport", "Import CBS Data"],
 ];
 
 const MAIL_COLUMNS = [
@@ -187,6 +188,7 @@ function App() {
   const [columns, setColumns] = useState([]);
   const [mailRows, setMailRows] = useState([]);
   const [selected, setSelected] = useState([]);
+  const [cbsImportToken, setCbsImportToken] = useState("");
   const action = useAction();
 
   const loadParties = useCallback(async () => {
@@ -342,9 +344,62 @@ function App() {
               if (result) action.setSuccess("Delivery note saved.");
             }}
           />}
+          {tab === "cbsImport" && <CbsImportTab
+            busy={action.busy}
+            token={cbsImportToken}
+            onGenerate={async () => {
+              const result = await invoke(() => api("/api/cbs/import-token", {
+                method: "POST",
+                body: "{}",
+              }));
+              if (result) {
+                setCbsImportToken(result.token);
+                action.setSuccess("One-time CBS import token created. It expires in 10 minutes.");
+              }
+            }}
+          />}
         </main>
       </div>
     </div>
+  );
+}
+
+function CbsImportTab({ busy, token, onGenerate }) {
+  return (
+    <section className="card">
+      <div className="card-heading">
+        <div>
+          <h2>Import CBS invoices</h2>
+          <p>Parse all pages in CBS, then securely upsert the rows into Neon.</p>
+        </div>
+        <button className="button button-primary" disabled={busy} onClick={onGenerate}>
+          {busy ? "Creating token..." : "Generate one-time token"}
+        </button>
+      </div>
+      {token && (
+        <label className="field">
+          <span>One-time token (expires after 10 minutes)</span>
+          <input
+            aria-label="One-time CBS import token"
+            autoComplete="off"
+            readOnly
+            value={token}
+            onFocus={(event) => event.target.select()}
+          />
+        </label>
+      )}
+      <div className="import-rules">
+        <h3>Run the CBS snippet</h3>
+        <ol>
+          <li>Generate a token here, then open the CBS invoice summary page.</li>
+          <li>In browser DevTools, open Sources &gt; Snippets and paste the provided <code>tools/cbs-import-snippet.js</code>.</li>
+          <li>Select the CBS invoice frame as the execution context and run the snippet before the token expires.</li>
+          <li>Paste this token when the snippet prompts you.</li>
+        </ol>
+        <p>The snippet sends data only to the reimbursement API. The Neon connection string stays on the server.</p>
+        <p>New UUIDs insert all visible invoice fields. Existing UUIDs update only Status, Workflow, Rejected, Update Date, procInstId, Sync Status, and PIC.</p>
+      </div>
+    </section>
   );
 }
 
