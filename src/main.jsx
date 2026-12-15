@@ -448,7 +448,7 @@ function FinanceEPImportTab({ busy, token, onGenerate }) {
         <ol>
           <li>Set the desired filters in FCMS Finance Query EP; the snippet imports all rows currently returned by those filters.</li>
           <li>Generate a token here, then open browser DevTools on the FCMS page.</li>
-          <li>Open Sources &gt; Snippets, paste <code>tools/finance-query-ep-import-snippet.js</code>, select the Finance Query EP frame, and run it.</li>
+          <li>Open Sources &gt; Snippets, paste <code>tools/finance-query-ep-import-snippet.js</code>, and run it from the FCMS page. The snippet finds the Finance Query EP results frame automatically.</li>
           <li>Paste the token when prompted and confirm the row count before import.</li>
         </ol>
         <p>Rows match on Doc No. New rows insert FCMS fields; existing rows refresh FCMS fields while preserving Mailed Date, Tracking #, and Note.</p>

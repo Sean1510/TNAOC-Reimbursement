@@ -29,7 +29,7 @@ Rows with new UUIDs are inserted with the visible CBS invoice fields. For existi
 
 ## FinanceQueryEP import
 
-The FCMS Finance Query EP snippet is run manually from browser DevTools; it is not deployed as frontend code. Set the desired FCMS filters, then copy `tools/finance-query-ep-import-snippet.js` into DevTools Sources > Snippets, select the Finance Query EP frame, and run it. It follows the results paginator until the last page and imports every row returned by the current filters. The snippet uses a short-lived token from the Import FinanceQueryEP tab and posts through the server-side Netlify API.
+The FCMS Finance Query EP snippet is run manually from browser DevTools; it is not deployed as frontend code. Set the desired FCMS filters, then copy `tools/finance-query-ep-import-snippet.js` into DevTools Sources > Snippets and run it from the FCMS page. It searches same-origin frames for the Finance Query EP results grid, follows the paginator until the last page, and imports every row returned by the current filters. The snippet uses a short-lived token from the Import FinanceQueryEP tab and posts through the server-side Netlify API.
 
 Rows are matched by `Doc No`. New rows insert the visible FCMS fields; existing rows refresh those source fields while preserving reimbursement-managed `Mailed Date`, `Tracking #`, and `Note`. Run `npm run db:migrate` to create the `TNAOC."FinanceEPImportTokens"` table required for authorization.
 

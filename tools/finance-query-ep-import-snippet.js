@@ -28,15 +28,40 @@
   ]);
   const requiredIndexes = [...indexToColumn.keys()];
 
+  function findGridDocument(rootDocument) {
+    const visited = new Set();
+    const pending = [rootDocument];
+    while (pending.length) {
+      const current = pending.shift();
+      if (!current || visited.has(current)) continue;
+      visited.add(current);
+      const hasResultsGrid = [...current.querySelectorAll('table[atype="grid.ubt"]')].some((table) => {
+        const headers = [...(table.rows[0]?.cells ?? [])]
+          .map((cell) => cell.getAttribute("dataindex"));
+        return requiredIndexes.every((index) => headers.includes(index));
+      });
+      if (hasResultsGrid) return current;
+      for (const frame of current.querySelectorAll("iframe")) {
+        try {
+          if (frame.contentDocument) pending.push(frame.contentDocument);
+        } catch {
+          // Ignore frames that are not same-origin with the FCMS page.
+        }
+      }
+    }
+    throw new Error(
+      "Could not find the Finance Query EP results grid in this FCMS page or its same-origin frames. Open the Finance Query EP results, then rerun the snippet.",
+    );
+  }
+
   function findGrid() {
-    const table = [...document.querySelectorAll('table[atype="grid.ubt"]')].find((candidate) => {
+    const gridDocument = findGridDocument(document);
+    const table = [...gridDocument.querySelectorAll('table[atype="grid.ubt"]')].find((candidate) => {
       const headers = [...(candidate.rows[0]?.cells ?? [])]
         .map((cell) => cell.getAttribute("dataindex"));
       return requiredIndexes.every((index) => headers.includes(index));
     });
-    if (!table) {
-      throw new Error("Could not find the Finance Query EP results grid. Run the snippet in the FCMS Finance Query EP frame.");
-    }
+    if (!table) throw new Error("Finance Query EP grid disappeared while reading the page.");
 
     const headerCells = [...table.rows[0].cells];
     const indexes = headerCells.map((cell) => cell.getAttribute("dataindex"));
@@ -57,7 +82,7 @@
     const rowPrefix = [...table.rows].slice(1).find((row) => row.id)?.id;
     const gridId = rowPrefix ? /^(grid_[^-]+)-[a-z]+-/.exec(rowPrefix)?.[1] : null;
     if (!gridId) throw new Error("Could not identify the FCMS results paginator.");
-    const navbar = document.getElementById(`${gridId}_navbar`);
+    const navbar = gridDocument.getElementById(`${gridId}_navbar`);
     if (!navbar) throw new Error("Could not find the FCMS results paginator.");
     return { records, navbar };
   }
