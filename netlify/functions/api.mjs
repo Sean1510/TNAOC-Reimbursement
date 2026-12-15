@@ -5,10 +5,8 @@ import {
   findInProcess,
   findMailRecords,
   insertSpecialPayments,
-  lookupInvoices,
   normalizeAmount,
   parseInvoiceNumbers,
-  queryInvoicePool,
   updateDeliveryNote,
   updateMailDetails,
 } from "./lib/domain.mjs";
@@ -216,9 +214,9 @@ async function route(event) {
       const { rows } = await client.query(`
         SELECT DISTINCT party
         FROM (
-          SELECT "Vendor" AS party FROM "CBSInvoices"
-          UNION ALL SELECT "Vender" FROM "InvoicePool"
-          UNION ALL SELECT "Payee" FROM "FinanceQueryEP"
+          SELECT "Vendor" AS party FROM "TNAOC"."CBSInvoices"
+          UNION ALL SELECT "Vender" FROM "TNAOC"."InvoicePool"
+          UNION ALL SELECT "Payee" FROM "TNAOC"."FinanceQueryEP"
         ) AS parties
         WHERE party IS NOT NULL AND BTRIM(party) <> ''
         ORDER BY party
@@ -283,28 +281,6 @@ async function route(event) {
   if (path === "/api/special-payments" && method === "POST") {
     const count = await withClient((client) => insertSpecialPayments(client, body.records));
     return json(200, { count });
-  }
-
-  if (path === "/api/invoice-pool/payees" && method === "GET") {
-    const payees = await withClient(async (client) => {
-      const { rows } = await client.query(
-        'SELECT DISTINCT "Payee" AS payee FROM "FinanceQueryEP" WHERE "Payee" IS NOT NULL AND BTRIM("Payee") <> \'\' ORDER BY "Payee"',
-      );
-      return rows.map((row) => row.payee);
-    });
-    return json(200, { payees });
-  }
-
-  if (path === "/api/invoice-pool/query" && method === "POST") {
-    const rows = await withClient((client) =>
-      queryInvoicePool(client, body.payee, body.paymentStatus),
-    );
-    return json(200, { rows });
-  }
-
-  if (path === "/api/invoice-lookup" && method === "POST") {
-    const rows = await withClient((client) => lookupInvoices(client, body.invoices));
-    return json(200, { rows });
   }
 
   return json(404, { error: "API endpoint not found." });

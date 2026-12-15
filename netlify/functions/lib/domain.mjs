@@ -87,16 +87,16 @@ export function validateDate(value, label = "Date", required = false) {
 export async function fetchRegularData(client) {
   const [cbsResult, poolResult, epResult, relationResult] = await Promise.all([
     client.query(
-      'SELECT "Invoice No" AS invoice_no, "Vendor" AS vendor, "Total Amt" AS total, "Status" AS status FROM "CBSInvoices"',
+      'SELECT "Invoice No" AS invoice_no, "Vendor" AS vendor, "Total Amt" AS total, "Status" AS status FROM "TNAOC"."CBSInvoices"',
     ),
     client.query(
-      'SELECT "Inv No#" AS invoice_no, "Vender" AS vendor, "Billing Amount" AS billing_amount, "Reference Status" AS reference_status, "Ref Reim No#" AS document_no FROM "InvoicePool"',
+      'SELECT "Inv No#" AS invoice_no, "Vender" AS vendor, "Billing Amount" AS billing_amount, "Reference Status" AS reference_status, "Ref Reim No#" AS document_no FROM "TNAOC"."InvoicePool"',
     ),
     client.query(
-      'SELECT "Doc No" AS document_no, "Amount" AS amount, "Payee" AS payee, "Paid Amt" AS paid_amount, "Status" AS status, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note, "SR Status" AS sr_status, "App" AS app FROM "FinanceQueryEP"',
+      'SELECT "Doc No" AS document_no, "Amount" AS amount, "Payee" AS payee, "Paid Amt" AS paid_amount, "Status" AS status, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note, "SR Status" AS sr_status, "App" AS app FROM "TNAOC"."FinanceQueryEP"',
     ),
     client.query(
-      'SELECT "Self-Made Invoice#" AS self_made_invoice, "Actual Invoice#" AS actual_invoice FROM "Invoice Relation"',
+      'SELECT "Self-Made Invoice#" AS self_made_invoice, "Actual Invoice#" AS actual_invoice FROM "TNAOC"."Invoice Relation"',
     ),
   ]);
 
@@ -304,7 +304,7 @@ export async function findRegularMatches(data, invoices, amountFilter, partyFilt
 
 export async function findSpecialMatches(client, invoices, amountFilter) {
   const { rows } = await client.query(
-    'SELECT "ID" AS id, "Amount" AS amount, "Invoice#" AS invoice, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note FROM "Special Payment"',
+    'SELECT "ID" AS id, "Amount" AS amount, "Invoice#" AS invoice, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note FROM "TNAOC"."Special Payment"',
   );
   const invoiceKeys = new Set(invoices.map(normalize));
   return rows
@@ -395,7 +395,7 @@ export async function findInProcess(client) {
 export async function findMailRecords(client, unmailedOnly = false) {
   const data = await fetchRegularData(client);
   const { rows: currentDocs } = await client.query(
-    'SELECT "Doc No" AS document_no FROM "FinanceQueryEP" WHERE "App" = $1',
+    'SELECT "Doc No" AS document_no FROM "TNAOC"."FinanceQueryEP" WHERE "App" = $1',
     [FINANCE_EP_APP],
   );
   const allowedDocs = new Set(currentDocs.map((row) => normalize(row.document_no)));
@@ -433,7 +433,7 @@ export async function findMailRecords(client, unmailedOnly = false) {
     }
   }
   const { rows: specialRows } = await client.query(
-    'SELECT "ID" AS id, "Amount" AS amount, "Invoice#" AS invoice, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note FROM "Special Payment"',
+    'SELECT "ID" AS id, "Amount" AS amount, "Invoice#" AS invoice, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note FROM "TNAOC"."Special Payment"',
   );
   for (const special of specialRows) {
     const tracking = display(special.tracking).trim();
@@ -469,7 +469,7 @@ export async function updateMailDetails(client, targets, mailedDate, tracking) {
       if (!target || !["FinanceQueryEP", "Special Payment"].includes(target.table)) {
         throw new Error("Invalid mailing target.");
       }
-      const table = target.table === "FinanceQueryEP" ? '"FinanceQueryEP"' : '"Special Payment"';
+      const table = target.table === "FinanceQueryEP" ? '"TNAOC"."FinanceQueryEP"' : '"TNAOC"."Special Payment"';
       const keyColumn = target.table === "FinanceQueryEP" ? '"Doc No"' : '"ID"';
       const { rows } = await client.query(
         `UPDATE ${table} SET "Mailed Date" = $1, "Tracking #" = $2 WHERE ${keyColumn} = $3 AND COALESCE(BTRIM("Tracking #"), '') = '' RETURNING ${keyColumn} AS record_key`,
@@ -491,7 +491,7 @@ export async function updateDeliveryNote(client, target, note) {
   if (!target || !["FinanceQueryEP", "Special Payment"].includes(target.table)) {
     throw new Error("Invalid delivery-note target.");
   }
-  const table = target.table === "FinanceQueryEP" ? '"FinanceQueryEP"' : '"Special Payment"';
+  const table = target.table === "FinanceQueryEP" ? '"TNAOC"."FinanceQueryEP"' : '"TNAOC"."Special Payment"';
   const keyColumn = target.table === "FinanceQueryEP" ? '"Doc No"' : '"ID"';
   const { rows } = await client.query(
     `UPDATE ${table} SET "Note" = $1 WHERE ${keyColumn} = $2 RETURNING ${keyColumn} AS record_key`,
@@ -512,7 +512,7 @@ export async function insertSpecialPayments(client, records) {
       if (!invoice) throw new Error("Enter an invoice number for each special payment.");
       const mailedDate = validateDate(record.mailedDate, "mailed date");
       await client.query(
-        'INSERT INTO "Special Payment" ("Amount", "Invoice#", "Mailed Date", "Tracking #", "Note") VALUES ($1, $2, $3, $4, $5)',
+        'INSERT INTO "TNAOC"."Special Payment" ("Amount", "Invoice#", "Mailed Date", "Tracking #", "Note") VALUES ($1, $2, $3, $4, $5)',
         [amount, invoice, mailedDate, String(record.tracking ?? "").trim() || null, String(record.note ?? "").trim() || null],
       );
     }
@@ -522,96 +522,4 @@ export async function insertSpecialPayments(client, records) {
     throw error;
   }
   return records.length;
-}
-
-export async function queryInvoicePool(client, payee, paymentStatus) {
-  if (!String(payee ?? "").trim()) throw new Error("Select a payee.");
-  if (!["paid", "unpaid"].includes(paymentStatus)) throw new Error("Select Paid or Unpaid.");
-  const nullCheck = paymentStatus === "paid" ? "IS NOT NULL" : "IS NULL";
-  const { rows } = await client.query(
-    `SELECT i.*, q."Doc No" AS "FinanceQueryEP Doc No", q."Payee" AS "Payee" FROM "InvoicePool" AS i INNER JOIN "FinanceQueryEP" AS q ON i."Ref Reim No#" = q."Doc No" WHERE q."Paid Amt" ${nullCheck} AND q."Status" = $1 AND q."Payee" = $2 ORDER BY i."Ref Reim No#", i."Inv No#"`,
-    ["Approved", String(payee).trim()],
-  );
-  return rows;
-}
-
-async function findPoolMatches(client, invoices) {
-  const matches = new Map();
-  if (!invoices.length) return matches;
-  const { rows } = await client.query(
-    `SELECT p."Inv No#" AS invoice, q."Doc No" AS document_no, q."Paid Amt" AS paid_amount, p."Ref Reim No#" AS reference_document FROM "InvoicePool" AS p LEFT JOIN "FinanceQueryEP" AS q ON p."Ref Reim No#" = q."Doc No" WHERE LOWER(BTRIM(p."Inv No#")) = ANY($1::text[])`,
-    [invoices.map(normalize)],
-  );
-  for (const row of rows) {
-    const hasQueryDocument = Boolean(display(row.document_no).trim());
-    const hasReferenceDocument = Boolean(display(row.reference_document).trim());
-    const document = hasQueryDocument
-      ? row.document_no
-      : hasReferenceDocument ? row.reference_document : null;
-    const key = normalize(row.invoice);
-    if (!matches.has(key)) matches.set(key, []);
-    matches.get(key).push({
-      document,
-      paidAmount: row.paid_amount,
-      fallback: !hasQueryDocument && hasReferenceDocument,
-      matchedInvoice: display(row.invoice),
-    });
-  }
-  return matches;
-}
-
-export async function lookupInvoices(client, invoiceText) {
-  const invoices = parseInvoiceNumbers(invoiceText);
-  if (!invoices.length) throw new Error("Enter one or more invoice numbers first.");
-  if (invoices.length > 200) throw new Error("Check no more than 200 invoice numbers at a time.");
-  const matches = await findPoolMatches(client, invoices);
-  const unmatched = invoices.filter((invoice) => !matches.has(normalize(invoice)));
-  const relations = new Map();
-  if (unmatched.length) {
-    const { rows } = await client.query(
-      'SELECT "Self-Made Invoice#" AS self_made_invoice, "Actual Invoice#" AS actual_invoice FROM "Invoice Relation" WHERE LOWER(BTRIM("Self-Made Invoice#")) = ANY($1::text[])',
-      [unmatched.map(normalize)],
-    );
-    for (const row of rows) {
-      const key = normalize(row.self_made_invoice);
-      if (!key || !display(row.actual_invoice).trim()) continue;
-      if (!relations.has(key)) relations.set(key, []);
-      if (!relations.get(key).some((item) => normalize(item) === normalize(row.actual_invoice))) {
-        relations.get(key).push(display(row.actual_invoice).trim());
-      }
-    }
-    const actualInvoices = [...new Set([...relations.values()].flat())];
-    const actualMatches = await findPoolMatches(client, actualInvoices);
-    for (const invoice of unmatched) {
-      const key = normalize(invoice);
-      for (const actual of relations.get(key) ?? []) {
-        for (const match of actualMatches.get(normalize(actual)) ?? []) {
-          if (!matches.has(key)) matches.set(key, []);
-          matches.get(key).push({ ...match, matchedInvoice: actual });
-        }
-      }
-    }
-  }
-  const output = [];
-  for (const invoice of invoices) {
-    const found = matches.get(normalize(invoice));
-    if (!found) {
-      output.push({ invoice, document: "", paidAmount: "", result: "Invoice not found in MAS Invoice Pool" });
-    } else if (found.every((match) => match.document === null)) {
-      output.push({ invoice, document: "", paidAmount: "", result: "Invoice is found in MAS Invoice Pool but is not associated with an EP yet." });
-    } else {
-      for (const match of found) {
-        const related = normalize(match.matchedInvoice) !== normalize(invoice);
-        output.push({
-          invoice,
-          document: match.document ?? "",
-          paidAmount: display(match.paidAmount),
-          result: related
-            ? `Found via Actual Invoice# ${match.matchedInvoice}`
-            : match.fallback ? "From MAS Invoice Pool" : "Found",
-        });
-      }
-    }
-  }
-  return output;
 }

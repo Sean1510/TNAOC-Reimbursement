@@ -32,16 +32,16 @@ test("mail date accepts supported formats and rejects impossible dates", () => {
 test("regular payment search and in-process actions preserve reimbursement stages", async () => {
   const client = {
     async query(sql) {
-      if (sql.includes('FROM "CBSInvoices"')) {
+      if (sql.includes('FROM "TNAOC"."CBSInvoices"')) {
         return { rows: [{ invoice_no: "INV-1", vendor: "Vendor A", total: "100.00", status: "Approved" }] };
       }
-      if (sql.includes('FROM "InvoicePool"')) {
+      if (sql.includes('FROM "TNAOC"."InvoicePool"')) {
         return { rows: [{ invoice_no: "INV-1", vendor: "Vendor A", billing_amount: "100.00", reference_status: "Associated", document_no: "EP-1" }] };
       }
-      if (sql.includes('FROM "FinanceQueryEP"')) {
+      if (sql.includes('FROM "TNAOC"."FinanceQueryEP"')) {
         return { rows: [{ document_no: "EP-1", amount: "100.00", payee: "Vendor A", paid_amount: null, status: "Approved", mailed_date: null, tracking: null, note: null, sr_status: "Posted", app: "YIWU XIANG" }] };
       }
-      if (sql.includes('FROM "Invoice Relation"') || sql.includes('FROM "Special Payment"')) {
+      if (sql.includes('FROM "TNAOC"."Invoice Relation"') || sql.includes('FROM "TNAOC"."Special Payment"')) {
         return { rows: [] };
       }
       throw new Error(`Unexpected SQL in test: ${sql}`);

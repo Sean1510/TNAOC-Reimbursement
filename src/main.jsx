@@ -8,8 +8,6 @@ const TABS = [
   ["special", "Add Special Payment"],
   ["unmailed", "Unmailed Invoices"],
   ["notes", "Delivery Notes"],
-  ["lookup", "InvoicePool Lookup"],
-  ["payee", "QueryEP by Payee"],
 ];
 
 const MAIL_COLUMNS = [
@@ -185,7 +183,6 @@ function App() {
   const [authenticated, setAuthenticated] = useState(null);
   const [tab, setTab] = useState("search");
   const [parties, setParties] = useState([]);
-  const [payees, setPayees] = useState([]);
   const [rows, setRows] = useState([]);
   const [columns, setColumns] = useState([]);
   const [mailRows, setMailRows] = useState([]);
@@ -193,12 +190,8 @@ function App() {
   const action = useAction();
 
   const loadParties = useCallback(async () => {
-    const [partyResult, payeeResult] = await Promise.all([
-      api("/api/parties"),
-      api("/api/invoice-pool/payees"),
-    ]);
+    const partyResult = await api("/api/parties");
     setParties(partyResult.values);
-    setPayees(payeeResult.payees);
   }, []);
 
   useEffect(() => {
@@ -349,28 +342,6 @@ function App() {
               if (result) action.setSuccess("Delivery note saved.");
             }}
           />}
-          {tab === "lookup" && <InvoiceLookupTab busy={action.busy} onLookup={async (invoices) => {
-            const result = await invoke(() => api("/api/invoice-lookup", { method: "POST", body: JSON.stringify({ invoices }) }));
-            if (result) {
-              setRows(result.rows);
-              setColumns([
-                { key: "invoice", label: "Invoice number" },
-                { key: "document", label: "EP#" },
-                { key: "paidAmount", label: "Paid amount" },
-                { key: "result", label: "Result" },
-              ]);
-              action.setSuccess(`${result.rows.length} invoice lookup result(s).`);
-            }
-          }} rows={rows} columns={columns} selected={selected} onSelected={setSelected} />}
-          {tab === "payee" && <PayeeTab busy={action.busy} payees={payees} onQuery={async (payee, paymentStatus) => {
-            const result = await invoke(() => api("/api/invoice-pool/query", { method: "POST", body: JSON.stringify({ payee, paymentStatus }) }));
-            if (result) {
-              setRows(result.rows);
-              const keys = result.rows.length ? Object.keys(result.rows[0]) : [];
-              setColumns(keys.map((key) => ({ key, label: key })));
-              action.setSuccess(`${result.rows.length} matching InvoicePool record(s).`);
-            }
-          }} rows={rows} columns={columns} selected={selected} onSelected={setSelected} />}
         </main>
       </div>
     </div>
@@ -479,38 +450,6 @@ function NotesTab({ busy, rows, selected, onSelected, onRefresh, onSave }) {
         <label className="field"><span>Delivery note {current ? `— ${current.invoice || current.key}` : "— select exactly one record"}</span><textarea rows="3" disabled={!current} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         <button className="button button-primary" disabled={busy || !current} onClick={() => onSave({ table: current.table, key: current.key }, note)}>Save note</button>
       </div>
-    </section>
-  );
-}
-
-function InvoiceLookupTab({ busy, onLookup, rows, columns, selected, onSelected }) {
-  const [invoices, setInvoices] = useState("");
-  return (
-    <>
-      <section className="card">
-        <div className="card-heading"><div><h2>InvoicePool Lookup</h2><p>Find invoice references and related QueryEP payment details.</p></div></div>
-        <form className="search-form" onSubmit={(event) => { event.preventDefault(); onLookup(invoices); }}>
-          <label className="field field-wide"><span>Invoice number(s)</span><textarea rows="5" value={invoices} onChange={(event) => setInvoices(event.target.value)} placeholder="One per line, or separated by commas or tabs" /></label>
-          <div className="form-actions"><button className="button button-primary" disabled={busy}>Check invoices</button><button type="button" className="button button-light" onClick={() => { setInvoices(""); onSelected([]); }}>Clear input</button></div>
-        </form>
-      </section>
-      <section className="card results-card"><div className="card-heading"><div><h2>Lookup results</h2><p>Use Copy selected or Copy all to copy tab-separated rows.</p></div></div><Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Enter invoice numbers and select Check invoices." /></section>
-    </>
-  );
-}
-
-function PayeeTab({ busy, payees, onQuery, rows, columns, selected, onSelected }) {
-  const [payee, setPayee] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("");
-  return (
-    <section className="card results-card">
-      <div className="card-heading"><div><h2>Approved QueryEP entries</h2><p>Search InvoicePool records by payee and paid status.</p></div></div>
-      <div className="inline-form payee-form">
-        <label className="field"><span>Payee</span><select value={payee} onChange={(event) => setPayee(event.target.value)}><option value="">Select a payee</option>{payees.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-        <fieldset className="radio-group"><legend>Payment status</legend><label><input type="radio" name="payment-status" value="paid" checked={paymentStatus === "paid"} onChange={() => setPaymentStatus("paid")} /> Paid</label><label><input type="radio" name="payment-status" value="unpaid" checked={paymentStatus === "unpaid"} onChange={() => setPaymentStatus("unpaid")} /> Unpaid</label></fieldset>
-        <button className="button button-primary" disabled={busy || !payee || !paymentStatus} onClick={() => onQuery(payee, paymentStatus)}>Run query</button>
-      </div>
-      <Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Select a payee, choose Paid or Unpaid, and run the query." />
     </section>
   );
 }
