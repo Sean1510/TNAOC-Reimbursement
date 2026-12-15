@@ -91,35 +91,71 @@
     return `${grid.navbar.innerText}|${grid.records.map((record) => record["Doc No"]).join(",")}`;
   }
 
+  function docNumbersKey(grid) {
+    return grid.records.map((record) => record["Doc No"]).join(",");
+  }
+
+  function pagePosition(grid) {
+    const pageField = [...grid.navbar.querySelectorAll("input")]
+      .find((input) => /\bitem-numberField\b/.test(String(input.className)));
+    const currentPage = Number.parseInt(pageField?.value ?? "", 10);
+    const pageCount = /\bof\s+(\d+)\s+Page\b/i.exec(
+      grid.navbar.innerText.replace(/\s+/g, " "),
+    );
+    const totalPages = Number.parseInt(pageCount?.[1] ?? "", 10);
+    if (!Number.isInteger(currentPage) || !Number.isInteger(totalPages) || totalPages < 1) {
+      throw new Error("Could not read the current/total page numbers from the FCMS paginator.");
+    }
+    if (currentPage > totalPages) {
+      throw new Error("The FCMS current page exceeds the reported page count.");
+    }
+    return { currentPage, totalPages };
+  }
+
   function nextPageButton(grid) {
     return grid.navbar.querySelector('button[title="Next Page"]');
   }
 
-  function isDisabled(button) {
-    return !button || button.disabled ||
-      button.getAttribute("aria-disabled") === "true" ||
-      /\b(disabled|nav-nextpage-disabled)\b/.test(String(button.className));
-  }
-
-  async function waitForPageChange(previousKey) {
-    const deadline = Date.now() + 20000;
+  async function waitForPageChange(expectedPage, previousDocNumbers) {
+    const deadline = Date.now() + 45000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 200));
       try {
-        if (pageKey(findGrid()) !== previousKey) return true;
+        const grid = findGrid();
+        if (pagePosition(grid).currentPage === expectedPage &&
+          docNumbersKey(grid) !== previousDocNumbers) {
+          return grid;
+        }
       } catch {
         // The results grid may be refreshing.
       }
     }
-    return false;
+    return null;
   }
 
   try {
     const byDocNo = new Map();
     const seenPages = new Set();
     let pagesRead = 0;
+    let grid = findGrid();
+    let position = pagePosition(grid);
+    if (position.currentPage > 1) {
+      const firstPage = grid.navbar.querySelector('button[title="First Page"]');
+      if (!firstPage) throw new Error("Could not find the FCMS First Page button.");
+      const previousDocNumbers = docNumbersKey(grid);
+      firstPage.click();
+      grid = await waitForPageChange(1, previousDocNumbers);
+      if (!grid) {
+        throw new Error("FCMS did not return to the first page within 45 seconds; stopped before importing.");
+      }
+      position = pagePosition(grid);
+    }
+
     while (true) {
-      const grid = findGrid();
+      position = pagePosition(grid);
+      if (position.currentPage !== pagesRead + 1) {
+        throw new Error(`FCMS is on page ${position.currentPage}, but page ${pagesRead + 1} was expected.`);
+      }
       if (!grid.records.length) {
         throw new Error("No Finance Query EP rows were found. Check the FCMS search filters.");
       }
@@ -139,11 +175,22 @@
         byDocNo.set(docNo, record);
       }
 
+      if (pagesRead === 1 || pagesRead % 5 === 0 || position.currentPage === position.totalPages) {
+        console.info(
+          `Reading FCMS page ${position.currentPage}/${position.totalPages}: ${byDocNo.size} unique row(s) collected.`,
+        );
+      }
+
+      if (position.currentPage >= position.totalPages) break;
       const next = nextPageButton(grid);
-      if (isDisabled(next)) break;
+      if (!next) throw new Error("Could not find the FCMS Next Page button.");
+      const previousDocNumbers = docNumbersKey(grid);
       next.click();
-      if (!await waitForPageChange(key)) {
-        throw new Error("FCMS did not advance to the next page within 20 seconds; stopped before importing.");
+      grid = await waitForPageChange(position.currentPage + 1, previousDocNumbers);
+      if (!grid) {
+        throw new Error(
+          `FCMS did not load page ${position.currentPage + 1} within 45 seconds; stopped before importing.`,
+        );
       }
     }
 
