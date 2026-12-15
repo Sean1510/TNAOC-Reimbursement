@@ -8,6 +8,7 @@ import {
   normalizeAmount,
   parseInvoiceNumbers,
   upsertFinanceQueryEP,
+  upsertInvoicePool,
   upsertCBSInvoices,
   updateDeliveryNote,
   updateMailDetails,
@@ -222,16 +223,27 @@ async function route(event) {
   const financeEPImportHeaders = path === "/api/finance-ep/import"
     ? financeEPImportCorsHeaders(event)
     : null;
-  if (method === "OPTIONS" && (path === "/api/cbs/import" || path === "/api/finance-ep/import")) {
-    const headers = path === "/api/cbs/import" ? cbsImportHeaders : financeEPImportHeaders;
+  const invoicePoolImportHeaders = path === "/api/invoice-pool/import"
+    ? financeEPImportCorsHeaders(event)
+    : null;
+  if (method === "OPTIONS" && [
+    "/api/cbs/import", "/api/finance-ep/import", "/api/invoice-pool/import",
+  ].includes(path)) {
+    const headers = path === "/api/cbs/import"
+      ? cbsImportHeaders
+      : path === "/api/finance-ep/import"
+        ? financeEPImportHeaders
+        : invoicePoolImportHeaders;
     return headers
       ? json(200, { allowed: true }, headers)
       : json(403, { error: "Request origin was not accepted." });
   }
   const isCBSImport = path === "/api/cbs/import" && method === "POST";
   const isFinanceEPImport = path === "/api/finance-ep/import" && method === "POST";
+  const isInvoicePoolImport = path === "/api/invoice-pool/import" && method === "POST";
   if (method !== "GET" && !checkOrigin(event) &&
-    !(isCBSImport && cbsImportHeaders) && !(isFinanceEPImport && financeEPImportHeaders)) {
+    !(isCBSImport && cbsImportHeaders) && !(isFinanceEPImport && financeEPImportHeaders) &&
+    !(isInvoicePoolImport && invoicePoolImportHeaders)) {
     return json(403, { error: "Request origin was not accepted. Reload the app and try again." });
   }
   const body = method === "GET" ? {} : readBody(event);
@@ -332,6 +344,44 @@ async function route(event) {
     return json(200, { count }, financeEPImportHeaders);
   }
 
+  if (isInvoicePoolImport) {
+    const bearer = /^Bearer\s+([A-Za-z0-9_-]+)$/.exec(requestHeader(event, "authorization") ?? "");
+    if (!bearer) {
+      return json(401, { error: "A valid Invoice Pool import token is required." }, invoicePoolImportHeaders);
+    }
+    if (!Array.isArray(body.records) || !body.records.length) {
+      return json(400, { error: "No Invoice Pool rows were provided." }, invoicePoolImportHeaders);
+    }
+
+    const tokenHash = createHash("sha256").update(bearer[1]).digest("hex");
+    const count = await withClient(async (client) => {
+      await client.query("BEGIN");
+      try {
+        const token = await client.query(
+          `UPDATE "TNAOC"."InvoicePoolImportTokens"
+           SET consumed_at = NOW()
+           WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
+           RETURNING token_hash`,
+          [tokenHash],
+        );
+        if (!token.rowCount) {
+          await client.query("ROLLBACK");
+          return null;
+        }
+        const imported = await upsertInvoicePool(client, body.records);
+        await client.query("COMMIT");
+        return imported;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    });
+    if (count === null) {
+      return json(401, { error: "Invoice Pool import token is invalid, expired, or already used." }, invoicePoolImportHeaders);
+    }
+    return json(200, { count }, invoicePoolImportHeaders);
+  }
+
   if (!isAuthenticated(event)) {
     return json(401, { error: "Please sign in to use the reimbursement workspace." });
   }
@@ -357,6 +407,20 @@ async function route(event) {
       await client.query(`DELETE FROM "TNAOC"."FinanceEPImportTokens"`);
       await client.query(
         `INSERT INTO "TNAOC"."FinanceEPImportTokens" (token_hash, expires_at)
+         VALUES ($1, NOW() + INTERVAL '10 minutes')`,
+        [tokenHash],
+      );
+    });
+    return json(200, { token, expiresInSeconds: CBS_IMPORT_TOKEN_TTL_SECONDS });
+  }
+
+  if (path === "/api/invoice-pool/import-token" && method === "POST") {
+    const token = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    await withClient(async (client) => {
+      await client.query(`DELETE FROM "TNAOC"."InvoicePoolImportTokens"`);
+      await client.query(
+        `INSERT INTO "TNAOC"."InvoicePoolImportTokens" (token_hash, expires_at)
          VALUES ($1, NOW() + INTERVAL '10 minutes')`,
         [tokenHash],
       );
@@ -456,6 +520,8 @@ export const handler = async (event) => {
       ? cbsImportCorsHeaders(event)
       : failedPath === "/api/finance-ep/import"
         ? financeEPImportCorsHeaders(event)
+        : failedPath === "/api/invoice-pool/import"
+          ? financeEPImportCorsHeaders(event)
         : null;
     return json(status, { error: message }, importHeaders ?? {});
   }

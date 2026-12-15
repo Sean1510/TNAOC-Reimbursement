@@ -51,6 +51,14 @@ const FINANCE_EP_COLUMNS = [
 ];
 const FINANCE_EP_NUMERIC_COLUMNS = new Set(["Amount", "Functional Amount", "Paid Amt"]);
 const FINANCE_EP_DATE_COLUMNS = new Set(["Date", "Payment due date", "Audit Date", "Journal Date"]);
+const INVOICE_POOL_COLUMNS = [
+  "Inv Code", "Inv No#", "Detail", "Invoice Image", "Invoice Category",
+  "VIM Invoice Category", "Currency Code", "Vender", "Vhd Free Amt",
+  "Billing Amount", "Reference Status", "Ref Reim No#", "Billing Date",
+  "Deadline", "Vat Date", "Business Place", "TIN Code", "Vender1", "Inv# Operator",
+];
+const INVOICE_POOL_NUMERIC_COLUMNS = new Set(["Vhd Free Amt", "Billing Amount"]);
+const INVOICE_POOL_DATE_COLUMNS = new Set(["Billing Date", "Deadline", "Vat Date"]);
 
 export function display(value) {
   if (value === null || value === undefined) return "";
@@ -699,6 +707,82 @@ export async function upsertFinanceQueryEP(client, records) {
     });
     await client.query(
       `INSERT INTO "TNAOC"."FinanceQueryEP" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("Doc No") DO UPDATE SET ${updates}`,
+      values,
+    );
+  }
+  return normalized.length;
+}
+
+function normalizeInvoicePoolRecord(record, index) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error(`Invoice Pool row ${index + 1} must be an object.`);
+  }
+  const values = {};
+  for (const column of INVOICE_POOL_COLUMNS) {
+    if (!(column in record)) {
+      throw new Error(`Invoice Pool row ${index + 1} is missing "${column}".`);
+    }
+    const raw = record[column];
+    if (raw === null || raw === undefined || String(raw).trim() === "") {
+      values[column] = null;
+      continue;
+    }
+    const value = String(raw).trim();
+    if (INVOICE_POOL_NUMERIC_COLUMNS.has(column)) {
+      if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) {
+        throw new Error(`Invoice Pool row ${index + 1} has an invalid "${column}" value.`);
+      }
+      values[column] = value.replace(/,/g, "");
+    } else if (INVOICE_POOL_DATE_COLUMNS.has(column)) {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        throw new Error(`Invoice Pool row ${index + 1} has an invalid "${column}" date.`);
+      }
+      values[column] = value;
+    } else {
+      values[column] = value;
+    }
+  }
+  if (!values["Inv No#"] || values["Inv No#"].length > 500) {
+    throw new Error(`Invoice Pool row ${index + 1} must have a valid Inv No#.`);
+  }
+  return values;
+}
+
+export async function upsertInvoicePool(client, records) {
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error("No Invoice Pool rows were provided.");
+  }
+  if (records.length > 10000) {
+    throw new Error("Import no more than 10,000 Invoice Pool rows at a time.");
+  }
+  const normalized = records.map(normalizeInvoicePoolRecord);
+  const invoiceNumbers = new Set();
+  for (const record of normalized) {
+    if (invoiceNumbers.has(record["Inv No#"])) {
+      throw new Error(`Duplicate Invoice Pool Inv No# "${record["Inv No#"]}" in this import.`);
+    }
+    invoiceNumbers.add(record["Inv No#"]);
+  }
+
+  const columnSql = INVOICE_POOL_COLUMNS.map((column) => `"${column}"`).join(", ");
+  const updates = INVOICE_POOL_COLUMNS
+    .filter((column) => column !== "Inv No#")
+    .map((column) => `"${column}" = EXCLUDED."${column}"`)
+    .join(", ");
+  const batchSize = 500;
+  for (let offset = 0; offset < normalized.length; offset += batchSize) {
+    const batch = normalized.slice(offset, offset + batchSize);
+    const values = [];
+    const placeholders = batch.map((record, rowIndex) => {
+      const row = INVOICE_POOL_COLUMNS.map((column) => record[column]);
+      values.push(...row);
+      const start = rowIndex * INVOICE_POOL_COLUMNS.length + 1;
+      return `(${row.map((_, columnIndex) => `$${start + columnIndex}`).join(", ")})`;
+    });
+    await client.query(
+      `INSERT INTO "TNAOC"."InvoicePool" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("Inv No#") DO UPDATE SET ${updates}`,
       values,
     );
   }

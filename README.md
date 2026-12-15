@@ -33,6 +33,12 @@ The FCMS Finance Query EP snippet is run manually from browser DevTools; it is n
 
 Rows are matched by `Doc No`. New rows insert the visible FCMS fields; existing rows refresh those source fields while preserving reimbursement-managed `Mailed Date`, `Tracking #`, and `Note`. Run `npm run db:migrate` to create the `TNAOC."FinanceEPImportTokens"` table required for authorization.
 
+## Invoice Pool import
+
+The FCMS My Invoice Pool snippet is run manually from browser DevTools; it is not deployed as frontend code. Set the desired FCMS filters, then copy `tools/invoice-pool-import-snippet.js` into DevTools Sources > Snippets and run it from the FCMS page. It searches same-origin frames for the Invoice Pool grid, returns to page 1 if needed, follows the paginator to its reported last page, and imports every row returned by the current filters. The snippet uses a short-lived token from the Import Invoice Pool tab and posts through the server-side Netlify API.
+
+Rows are matched by `Inv No#`. Existing rows refresh the FCMS fields; the `Detail` and `Invoice Image` fields contain their visible link labels. Run `npm run db:migrate` to create the `TNAOC."InvoicePoolImportTokens"` table required for authorization.
+
 MAS spreadsheet parsing and `Add_Or_Update` ingestion are still deferred. Existing reimbursement tables live in the `TNAOC` schema. The app also uses `TNAOC."Invoice Relation"` and `TNAOC."Special Payment"`; special payments can be entered in the app.
 
 ## Deploy to Netlify

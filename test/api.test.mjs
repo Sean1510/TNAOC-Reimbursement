@@ -114,3 +114,30 @@ test("FinanceQueryEP import accepts only FCMS origin and requires a one-time bea
   });
   assert.equal(rejectedOrigin.statusCode, 403);
 });
+
+test("Invoice Pool import accepts only FCMS origin and requires a one-time bearer token", async () => {
+  const preflight = await request({
+    method: "OPTIONS",
+    path: "/api/invoice-pool/import",
+    headers: { origin: "https://fcms.lines.coscoshipping.com" },
+  });
+  assert.equal(preflight.statusCode, 200);
+  assert.equal(preflight.headers["Access-Control-Allow-Origin"], "https://fcms.lines.coscoshipping.com");
+  assert.match(preflight.headers["Access-Control-Allow-Headers"], /Authorization/);
+
+  const missingToken = await request({
+    method: "POST",
+    path: "/api/invoice-pool/import",
+    headers: { origin: "https://fcms.lines.coscoshipping.com" },
+    body: { records: [{ "Inv No#": "INV-1" }] },
+  });
+  assert.equal(missingToken.statusCode, 401);
+
+  const rejectedOrigin = await request({
+    method: "POST",
+    path: "/api/invoice-pool/import",
+    headers: { origin: "https://attacker.test" },
+    body: { records: [{ "Inv No#": "INV-1" }] },
+  });
+  assert.equal(rejectedOrigin.statusCode, 403);
+});

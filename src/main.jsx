@@ -10,6 +10,7 @@ const TABS = [
   ["notes", "Delivery Notes"],
   ["cbsImport", "Import CBS Data"],
   ["financeEpImport", "Import FinanceQueryEP"],
+  ["invoicePoolImport", "Import Invoice Pool"],
 ];
 
 const MAIL_COLUMNS = [
@@ -191,6 +192,7 @@ function App() {
   const [selected, setSelected] = useState([]);
   const [cbsImportToken, setCbsImportToken] = useState("");
   const [financeEpImportToken, setFinanceEpImportToken] = useState("");
+  const [invoicePoolImportToken, setInvoicePoolImportToken] = useState("");
   const action = useAction();
 
   const loadParties = useCallback(async () => {
@@ -374,6 +376,20 @@ function App() {
               }
             }}
           />}
+          {tab === "invoicePoolImport" && <InvoicePoolImportTab
+            busy={action.busy}
+            token={invoicePoolImportToken}
+            onGenerate={async () => {
+              const result = await invoke(() => api("/api/invoice-pool/import-token", {
+                method: "POST",
+                body: "{}",
+              }));
+              if (result) {
+                setInvoicePoolImportToken(result.token);
+                action.setSuccess("One-time Invoice Pool import token created. It expires in 10 minutes.");
+              }
+            }}
+          />}
         </main>
       </div>
     </div>
@@ -452,6 +468,45 @@ function FinanceEPImportTab({ busy, token, onGenerate }) {
           <li>Paste the token when prompted and confirm the row count before import.</li>
         </ol>
         <p>Rows match on Doc No. New rows insert FCMS fields; existing rows refresh FCMS fields while preserving Mailed Date, Tracking #, and Note.</p>
+        <p>The snippet sends data to the reimbursement API. The Neon connection string stays on the server.</p>
+      </div>
+    </section>
+  );
+}
+
+function InvoicePoolImportTab({ busy, token, onGenerate }) {
+  return (
+    <section className="card">
+      <div className="card-heading">
+        <div>
+          <h2>Import Invoice Pool records</h2>
+          <p>Import every row returned by the current FCMS filters, across all pages.</p>
+        </div>
+        <button className="button button-primary" disabled={busy} onClick={onGenerate}>
+          {busy ? "Creating token..." : "Generate one-time token"}
+        </button>
+      </div>
+      {token && (
+        <label className="field">
+          <span>One-time token (expires after 10 minutes)</span>
+          <input
+            aria-label="One-time Invoice Pool import token"
+            autoComplete="off"
+            readOnly
+            value={token}
+            onFocus={(event) => event.target.select()}
+          />
+        </label>
+      )}
+      <div className="import-rules">
+        <h3>Run the FCMS snippet</h3>
+        <ol>
+          <li>Set the desired filters in FCMS My Invoice Pool; the snippet imports all rows currently returned by those filters.</li>
+          <li>Generate a token here, then open browser DevTools on the FCMS page.</li>
+          <li>Open Sources &gt; Snippets, paste <code>tools/invoice-pool-import-snippet.js</code>, and run it from the FCMS page.</li>
+          <li>Paste the token when prompted and confirm the row count before import.</li>
+        </ol>
+        <p>Rows match on Inv No#. Existing rows refresh the source fields; Detail and Invoice Image store the visible link labels.</p>
         <p>The snippet sends data to the reimbursement API. The Neon connection string stays on the server.</p>
       </div>
     </section>
