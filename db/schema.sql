@@ -47,6 +47,12 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."CBSImportTokens" (
   consumed_at timestamptz
 );
 
+CREATE TABLE IF NOT EXISTS "TNAOC"."FinanceEPImportTokens" (
+  token_hash text PRIMARY KEY,
+  expires_at timestamptz NOT NULL,
+  consumed_at timestamptz
+);
+
 CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePool" (
   "Inv Code" text,
   "Inv No#" text PRIMARY KEY,

@@ -9,6 +9,7 @@ const TABS = [
   ["unmailed", "Unmailed Invoices"],
   ["notes", "Delivery Notes"],
   ["cbsImport", "Import CBS Data"],
+  ["financeEpImport", "Import FinanceQueryEP"],
 ];
 
 const MAIL_COLUMNS = [
@@ -189,6 +190,7 @@ function App() {
   const [mailRows, setMailRows] = useState([]);
   const [selected, setSelected] = useState([]);
   const [cbsImportToken, setCbsImportToken] = useState("");
+  const [financeEpImportToken, setFinanceEpImportToken] = useState("");
   const action = useAction();
 
   const loadParties = useCallback(async () => {
@@ -358,6 +360,20 @@ function App() {
               }
             }}
           />}
+          {tab === "financeEpImport" && <FinanceEPImportTab
+            busy={action.busy}
+            token={financeEpImportToken}
+            onGenerate={async () => {
+              const result = await invoke(() => api("/api/finance-ep/import-token", {
+                method: "POST",
+                body: "{}",
+              }));
+              if (result) {
+                setFinanceEpImportToken(result.token);
+                action.setSuccess("One-time FinanceQueryEP import token created. It expires in 10 minutes.");
+              }
+            }}
+          />}
         </main>
       </div>
     </div>
@@ -398,6 +414,45 @@ function CbsImportTab({ busy, token, onGenerate }) {
         </ol>
         <p>The snippet sends data only to the reimbursement API. The Neon connection string stays on the server.</p>
         <p>New UUIDs insert all visible invoice fields. Existing UUIDs update only Status, Workflow, Rejected, Update Date, procInstId, Sync Status, and PIC.</p>
+      </div>
+    </section>
+  );
+}
+
+function FinanceEPImportTab({ busy, token, onGenerate }) {
+  return (
+    <section className="card">
+      <div className="card-heading">
+        <div>
+          <h2>Import FinanceQueryEP records</h2>
+          <p>Import every row returned by the current FCMS filters, across all pages.</p>
+        </div>
+        <button className="button button-primary" disabled={busy} onClick={onGenerate}>
+          {busy ? "Creating token..." : "Generate one-time token"}
+        </button>
+      </div>
+      {token && (
+        <label className="field">
+          <span>One-time token (expires after 10 minutes)</span>
+          <input
+            aria-label="One-time FinanceQueryEP import token"
+            autoComplete="off"
+            readOnly
+            value={token}
+            onFocus={(event) => event.target.select()}
+          />
+        </label>
+      )}
+      <div className="import-rules">
+        <h3>Run the FCMS snippet</h3>
+        <ol>
+          <li>Set the desired filters in FCMS Finance Query EP; the snippet imports all rows currently returned by those filters.</li>
+          <li>Generate a token here, then open browser DevTools on the FCMS page.</li>
+          <li>Open Sources &gt; Snippets, paste <code>tools/finance-query-ep-import-snippet.js</code>, select the Finance Query EP frame, and run it.</li>
+          <li>Paste the token when prompted and confirm the row count before import.</li>
+        </ol>
+        <p>Rows match on Doc No. New rows insert FCMS fields; existing rows refresh FCMS fields while preserving Mailed Date, Tracking #, and Note.</p>
+        <p>The snippet sends data to the reimbursement API. The Neon connection string stays on the server.</p>
       </div>
     </section>
   );

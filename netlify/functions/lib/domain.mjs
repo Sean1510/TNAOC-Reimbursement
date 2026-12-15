@@ -42,6 +42,15 @@ const CBS_INVOICE_TIMESTAMP_COLUMNS = new Set(["Create Date", "Update Date"]);
 const CBS_INVOICE_UPDATE_COLUMNS = [
   "Status", "Workflow", "Rejected", "Update Date", "procInstId", "Sync Status", "PIC",
 ];
+const FINANCE_EP_COLUMNS = [
+  "Voucher Number", "Doc No", "Exp Report Type", "Date", "Payment due date",
+  "Currency", "Payment Method", "Amount", "Functional Amount", "App", "Payee",
+  "Partner Type", "Status", "SR Status", "Full Electron", "Audit Date",
+  "Reversed Flag", "Source Assign", "Paid Amt", "Payment Status", "Description",
+  "Error Message", "Expense Journal Number", "Journal Date",
+];
+const FINANCE_EP_NUMERIC_COLUMNS = new Set(["Amount", "Functional Amount", "Paid Amt"]);
+const FINANCE_EP_DATE_COLUMNS = new Set(["Date", "Payment due date", "Audit Date", "Journal Date"]);
 
 export function display(value) {
   if (value === null || value === undefined) return "";
@@ -614,6 +623,82 @@ export async function upsertCBSInvoices(client, records) {
     });
     await client.query(
       `INSERT INTO "TNAOC"."CBSInvoices" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("UUID") DO UPDATE SET ${updates}`,
+      values,
+    );
+  }
+  return normalized.length;
+}
+
+function normalizeFinanceEPRecord(record, index) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error(`FinanceQueryEP row ${index + 1} must be an object.`);
+  }
+  const values = {};
+  for (const column of FINANCE_EP_COLUMNS) {
+    if (!(column in record)) {
+      throw new Error(`FinanceQueryEP row ${index + 1} is missing "${column}".`);
+    }
+    const raw = record[column];
+    if (raw === null || raw === undefined || String(raw).trim() === "") {
+      values[column] = null;
+      continue;
+    }
+    const value = String(raw).trim();
+    if (FINANCE_EP_NUMERIC_COLUMNS.has(column)) {
+      if (!/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) {
+        throw new Error(`FinanceQueryEP row ${index + 1} has an invalid "${column}" value.`);
+      }
+      values[column] = value.replace(/,/g, "");
+    } else if (FINANCE_EP_DATE_COLUMNS.has(column)) {
+      const date = new Date(`${value}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        throw new Error(`FinanceQueryEP row ${index + 1} has an invalid "${column}" date.`);
+      }
+      values[column] = value;
+    } else {
+      values[column] = value;
+    }
+  }
+  if (!values["Doc No"] || values["Doc No"].length > 200) {
+    throw new Error(`FinanceQueryEP row ${index + 1} must have a valid Doc No.`);
+  }
+  return values;
+}
+
+export async function upsertFinanceQueryEP(client, records) {
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error("No FinanceQueryEP rows were provided.");
+  }
+  if (records.length > 5000) {
+    throw new Error("Import no more than 5,000 FinanceQueryEP rows at a time.");
+  }
+  const normalized = records.map(normalizeFinanceEPRecord);
+  const docNumbers = new Set();
+  for (const record of normalized) {
+    if (docNumbers.has(record["Doc No"])) {
+      throw new Error(`Duplicate FinanceQueryEP Doc No "${record["Doc No"]}" in this import.`);
+    }
+    docNumbers.add(record["Doc No"]);
+  }
+
+  const columnSql = FINANCE_EP_COLUMNS.map((column) => `"${column}"`).join(", ");
+  const updates = FINANCE_EP_COLUMNS
+    .filter((column) => column !== "Doc No")
+    .map((column) => `"${column}" = EXCLUDED."${column}"`)
+    .join(", ");
+  const batchSize = 100;
+  for (let offset = 0; offset < normalized.length; offset += batchSize) {
+    const batch = normalized.slice(offset, offset + batchSize);
+    const values = [];
+    const placeholders = batch.map((record, rowIndex) => {
+      const row = FINANCE_EP_COLUMNS.map((column) => record[column]);
+      values.push(...row);
+      const start = rowIndex * FINANCE_EP_COLUMNS.length + 1;
+      return `(${row.map((_, columnIndex) => `$${start + columnIndex}`).join(", ")})`;
+    });
+    await client.query(
+      `INSERT INTO "TNAOC"."FinanceQueryEP" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("Doc No") DO UPDATE SET ${updates}`,
       values,
     );
   }

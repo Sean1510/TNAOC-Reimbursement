@@ -5,6 +5,7 @@ import {
   findInProcess,
   normalizeAmount,
   parseInvoiceNumbers,
+  upsertFinanceQueryEP,
   upsertCBSInvoices,
   validateDate,
 } from "../netlify/functions/lib/domain.mjs";
@@ -91,6 +92,68 @@ test("CBS imports reject invalid values and duplicate UUIDs before writing", asy
   await assert.rejects(upsertCBSInvoices(client, [record]), /invalid "Issue Date" date/);
   record["Issue Date"] = null;
   await assert.rejects(upsertCBSInvoices(client, [record, record]), /Duplicate CBS UUID/);
+  assert.equal(queries, 0);
+});
+
+test("FinanceQueryEP imports upsert by Doc No and preserve reimbursement-owned delivery columns", async () => {
+  const columns = [
+    "Voucher Number", "Doc No", "Exp Report Type", "Date", "Payment due date",
+    "Currency", "Payment Method", "Amount", "Functional Amount", "App", "Payee",
+    "Partner Type", "Status", "SR Status", "Full Electron", "Audit Date",
+    "Reversed Flag", "Source Assign", "Paid Amt", "Payment Status", "Description",
+    "Error Message", "Expense Journal Number", "Journal Date",
+  ];
+  const record = Object.fromEntries(columns.map((column) => [column, null]));
+  Object.assign(record, {
+    "Voucher Number": "V-1",
+    "Doc No": "EP-1",
+    "Exp Report Type": "Admin.Expense",
+    Date: "2026-12-14",
+    Amount: "6,023.00",
+    "Functional Amount": "6023.00",
+    App: "YIWU XIANG",
+    Payee: "Vendor A",
+    Status: "Approved",
+    "Paid Amt": "0.00",
+  });
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [] };
+    },
+  };
+
+  assert.equal(await upsertFinanceQueryEP(client, [record]), 1);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /INSERT INTO "TNAOC"\."FinanceQueryEP"/);
+  assert.match(calls[0].sql, /ON CONFLICT \("Doc No"\) DO UPDATE SET/);
+  assert.match(calls[0].sql, /"Status" = EXCLUDED\."Status"/);
+  assert.doesNotMatch(calls[0].sql, /"Mailed Date"|"Tracking #"|"Note"/);
+  assert.doesNotMatch(calls[0].sql, /"Doc No" = EXCLUDED\."Doc No"/);
+  assert.equal(calls[0].values[columns.indexOf("Amount")], "6023.00");
+  assert.equal(calls[0].values[columns.indexOf("Date")], "2026-12-14");
+});
+
+test("FinanceQueryEP imports reject missing Doc No, invalid dates, and duplicate Doc No before writing", async () => {
+  const columns = [
+    "Voucher Number", "Doc No", "Exp Report Type", "Date", "Payment due date",
+    "Currency", "Payment Method", "Amount", "Functional Amount", "App", "Payee",
+    "Partner Type", "Status", "SR Status", "Full Electron", "Audit Date",
+    "Reversed Flag", "Source Assign", "Paid Amt", "Payment Status", "Description",
+    "Error Message", "Expense Journal Number", "Journal Date",
+  ];
+  const record = Object.fromEntries(columns.map((column) => [column, null]));
+  record["Doc No"] = "EP-1";
+  record.Date = "2026-02-31";
+  let queries = 0;
+  const client = { async query() { queries += 1; return { rows: [] }; } };
+
+  await assert.rejects(upsertFinanceQueryEP(client, [record]), /invalid "Date" date/);
+  record.Date = null;
+  await assert.rejects(upsertFinanceQueryEP(client, [record, record]), /Duplicate FinanceQueryEP Doc No/);
+  record["Doc No"] = null;
+  await assert.rejects(upsertFinanceQueryEP(client, [record]), /must have a valid Doc No/);
   assert.equal(queries, 0);
 });
 

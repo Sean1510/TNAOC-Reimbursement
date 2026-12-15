@@ -87,3 +87,30 @@ test("CBS import accepts only the CBS browser origins and requires a one-time be
   });
   assert.equal(rejectedOrigin.statusCode, 403);
 });
+
+test("FinanceQueryEP import accepts only FCMS origin and requires a one-time bearer token", async () => {
+  const preflight = await request({
+    method: "OPTIONS",
+    path: "/api/finance-ep/import",
+    headers: { origin: "https://fcms.lines.coscoshipping.com" },
+  });
+  assert.equal(preflight.statusCode, 200);
+  assert.equal(preflight.headers["Access-Control-Allow-Origin"], "https://fcms.lines.coscoshipping.com");
+  assert.match(preflight.headers["Access-Control-Allow-Headers"], /Authorization/);
+
+  const missingToken = await request({
+    method: "POST",
+    path: "/api/finance-ep/import",
+    headers: { origin: "https://fcms.lines.coscoshipping.com" },
+    body: { records: [{ "Doc No": "EP-1" }] },
+  });
+  assert.equal(missingToken.statusCode, 401);
+
+  const rejectedOrigin = await request({
+    method: "POST",
+    path: "/api/finance-ep/import",
+    headers: { origin: "https://attacker.test" },
+    body: { records: [{ "Doc No": "EP-1" }] },
+  });
+  assert.equal(rejectedOrigin.statusCode, 403);
+});

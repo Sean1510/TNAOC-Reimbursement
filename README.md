@@ -27,13 +27,19 @@ The CBS import snippet is run manually from browser DevTools on the CBS invoice 
 
 Rows with new UUIDs are inserted with the visible CBS invoice fields. For existing UUIDs, only `Status`, `Workflow`, `Rejected`, `Update Date`, `procInstId`, `Sync Status`, and `PIC` are updated. The app requires the `TNAOC."CBSImportTokens"` table, created by `npm run db:migrate`.
 
+## FinanceQueryEP import
+
+The FCMS Finance Query EP snippet is run manually from browser DevTools; it is not deployed as frontend code. Set the desired FCMS filters, then copy `tools/finance-query-ep-import-snippet.js` into DevTools Sources > Snippets, select the Finance Query EP frame, and run it. It follows the results paginator until the last page and imports every row returned by the current filters. The snippet uses a short-lived token from the Import FinanceQueryEP tab and posts through the server-side Netlify API.
+
+Rows are matched by `Doc No`. New rows insert the visible FCMS fields; existing rows refresh those source fields while preserving reimbursement-managed `Mailed Date`, `Tracking #`, and `Note`. Run `npm run db:migrate` to create the `TNAOC."FinanceEPImportTokens"` table required for authorization.
+
 MAS spreadsheet parsing and `Add_Or_Update` ingestion are still deferred. Existing reimbursement tables live in the `TNAOC` schema. The app also uses `TNAOC."Invoice Relation"` and `TNAOC."Special Payment"`; special payments can be entered in the app.
 
 ## Deploy to Netlify
 
 1. Push this repository to GitHub and create a Netlify site linked to it.
 2. In the Netlify site settings, configure the environment variables `DATABASE_URL`, `APP_ACCESS_PASSWORD`, and `SESSION_SECRET` for the deploy context.
-3. Before first use, run `npm run db:migrate` locally against the production `DATABASE_URL` or apply `db/schema.sql` in the Neon SQL Editor. This creates the CBS import-token table as well as any missing reimbursement tables.
+3. Before first use, run `npm run db:migrate` locally against the production `DATABASE_URL` or apply `db/schema.sql` in the Neon SQL Editor. This creates the import-token tables as well as any missing reimbursement tables.
 4. Deploy with the configured build command `npm run build`, publish directory `dist`, and functions directory `netlify/functions` (these are set in `netlify.toml`).
 5. Use HTTPS for the deployed site. The API sets an HTTP-only, same-site session cookie and uses same-origin checks for writes.
 
