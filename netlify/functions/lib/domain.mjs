@@ -561,6 +561,68 @@ export async function insertSpecialPayments(client, records) {
   return records.length;
 }
 
+export async function insertInvoiceRelations(client, records) {
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error("Add at least one invoice relationship before saving.");
+  }
+  if (records.length > 200) {
+    throw new Error("Save no more than 200 invoice relationships at a time.");
+  }
+
+  const normalized = records.map((record, index) => {
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      throw new Error(`Invoice relationship ${index + 1} must be an object.`);
+    }
+    const selfMadeInvoice = String(record.selfMadeInvoice ?? "").trim();
+    const actualInvoice = String(record.actualInvoice ?? "").trim();
+    if (!selfMadeInvoice || selfMadeInvoice.length > 500) {
+      throw new Error(`Invoice relationship ${index + 1} must have a valid Self-Made Invoice#.`);
+    }
+    if (!actualInvoice || actualInvoice.length > 500) {
+      throw new Error(`Invoice relationship ${index + 1} must have a valid Actual Invoice#.`);
+    }
+    return { selfMadeInvoice, actualInvoice };
+  });
+
+  const pairs = new Set();
+  for (const record of normalized) {
+    const key = `${normalize(record.selfMadeInvoice)}\u0000${normalize(record.actualInvoice)}`;
+    if (pairs.has(key)) {
+      throw new Error(
+        `Duplicate invoice relationship ("${record.selfMadeInvoice}", "${record.actualInvoice}") in this batch.`,
+      );
+    }
+    pairs.add(key);
+  }
+
+  let added = 0;
+  let skipped = 0;
+  await client.query("BEGIN");
+  try {
+    for (const record of normalized) {
+      const { rows } = await client.query(
+        `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#")
+         SELECT $1, $2
+         WHERE NOT EXISTS (
+           SELECT 1
+           FROM "TNAOC"."Invoice Relation"
+           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1)
+             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2)
+         )
+         RETURNING "ID"`,
+        [record.selfMadeInvoice, record.actualInvoice],
+      );
+      if (rows.length) added += 1;
+      else skipped += 1;
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  return { added, skipped };
+}
+
 function normalizeCBSInvoice(record, index) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     throw new Error(`CBS row ${index + 1} must be an object.`);

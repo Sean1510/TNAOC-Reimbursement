@@ -59,6 +59,13 @@ test("login rejects a wrong password and cross-origin writes", async () => {
 test("protected API endpoints reject requests without a session", async () => {
   const response = await request({ path: "/api/parties" });
   assert.equal(response.statusCode, 401);
+
+  const invoiceRelations = await request({
+    method: "POST",
+    path: "/api/invoice-relations",
+    body: { records: [{ selfMadeInvoice: "SM-1", actualInvoice: "INV-1" }] },
+  });
+  assert.equal(invoiceRelations.statusCode, 401);
 });
 
 test("CBS import accepts only the CBS browser origins and requires a one-time bearer token", async () => {

@@ -2,16 +2,37 @@ import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-const TABS = [
-  ["search", "Check Payments"],
-  ["process", "In Process"],
-  ["special", "Add Special Payment"],
-  ["unmailed", "Unmailed Invoices"],
-  ["notes", "Delivery Notes"],
-  ["cbsImport", "Import CBS Data"],
-  ["financeEpImport", "Import FinanceQueryEP"],
-  ["invoicePoolImport", "Import Invoice Pool"],
+const NAV_GROUPS = [
+  {
+    id: "data-preparation",
+    label: "1. Data Preparation",
+    hint: "Recommended before payment review",
+    tabs: [
+      ["cbsImport", "Import CBS Data"],
+      ["financeEpImport", "Import FinanceQueryEP"],
+      ["invoicePoolImport", "Import Invoice Pool"],
+    ],
+  },
+  {
+    id: "payment-workflow",
+    label: "2. Payment Workflow",
+    tabs: [
+      ["search", "Check Payments"],
+      ["process", "In Process"],
+    ],
+  },
+  {
+    id: "workspace-tools",
+    label: "3. Workspace Tools",
+    tabs: [
+      ["special", "Add Special Payment"],
+      ["unmailed", "Unmailed Invoices"],
+      ["notes", "Delivery Notes"],
+      ["invoiceRelations", "Invoice Relations"],
+    ],
+  },
 ];
+const TABS = NAV_GROUPS.flatMap((group) => group.tabs);
 
 const MAIL_COLUMNS = [
   ["type", "Record type"],
@@ -261,15 +282,23 @@ function App() {
         <aside className="sidebar">
           <p className="eyebrow side-eyebrow">WORKSPACE</p>
           <nav aria-label="Workspace sections">
-            {TABS.map(([key, label]) => (
-              <button
-                key={key}
-                className={`nav-item ${tab === key ? "active" : ""}`}
-                onClick={() => setTab(key)}
-              >
-                <span className="nav-indicator" />
-                {label}
-              </button>
+            {NAV_GROUPS.map((group) => (
+              <div className="nav-group" key={group.id}>
+                <div className="nav-group-heading">
+                  <span>{group.label}</span>
+                  {group.hint && <small>{group.hint}</small>}
+                </div>
+                {group.tabs.map(([key, label]) => (
+                  <button
+                    key={key}
+                    className={`nav-item ${tab === key ? "active" : ""}`}
+                    onClick={() => setTab(key)}
+                  >
+                    <span className="nav-indicator" />
+                    {label}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="side-foot">
@@ -305,6 +334,18 @@ function App() {
           {tab === "special" && <SpecialTab busy={action.busy} onSave={async (records) => {
             const result = await invoke(() => api("/api/special-payments", { method: "POST", body: JSON.stringify({ records }) }));
             if (result) action.setSuccess(`${result.count} Special Payment record(s) added.`);
+            return result;
+          }} />}
+          {tab === "invoiceRelations" && <InvoiceRelationsTab busy={action.busy} onSave={async (records) => {
+            const result = await invoke(() => api("/api/invoice-relations", {
+              method: "POST",
+              body: JSON.stringify({ records }),
+            }));
+            if (result) {
+              action.setSuccess(
+                `${result.added} Invoice Relation pair(s) added; ${result.skipped} existing pair(s) skipped.`,
+              );
+            }
             return result;
           }} />}
           {tab === "unmailed" && <MailTab
@@ -519,6 +560,9 @@ function SearchTab({ parties, busy, onSearch, onClear, rows, columns, selected, 
   const [invoices, setInvoices] = useState("");
   return (
     <>
+      <div className="notice notice-info" role="note">
+        Recommended: refresh CBS, FinanceQueryEP, and Invoice Pool in Data Preparation before checking payment status.
+      </div>
       <section className="card">
         <div className="card-heading"><div><h2>Search criteria</h2><p>Search regular reimbursements and special payments.</p></div></div>
         <form className="search-form" onSubmit={(event) => { event.preventDefault(); onSearch({ amount, party, invoices }); }}>
@@ -536,10 +580,15 @@ function SearchTab({ parties, busy, onSearch, onClear, rows, columns, selected, 
 
 function ProcessTab({ busy, rows, columns, selected, onSelected, onRefresh }) {
   return (
-    <section className="card results-card">
-      <div className="card-heading"><div><h2>Next actions</h2><p>Items closest to payment are listed first.</p></div><button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh In Process</button></div>
-      <Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Select Refresh In Process to load current items." />
-    </section>
+    <>
+      <div className="notice notice-info" role="note">
+        Recommended: refresh CBS, FinanceQueryEP, and Invoice Pool in Data Preparation before reviewing in-process items.
+      </div>
+      <section className="card results-card">
+        <div className="card-heading"><div><h2>Next actions</h2><p>Items closest to payment are listed first.</p></div><button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh In Process</button></div>
+        <Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Select Refresh In Process to load current items." />
+      </section>
+    </>
   );
 }
 
@@ -578,6 +627,79 @@ function SpecialTab({ busy, onSave }) {
           { key: "mailedDate", label: "Mailed Date" }, { key: "tracking", label: "Tracking #" },
           { key: "note", label: "Note" },
         ]} rows={records} selectable selected={checked} onSelectionChange={setChecked} empty="Add one or more records to the batch." />
+      </section>
+    </>
+  );
+}
+
+function InvoiceRelationsTab({ busy, onSave }) {
+  const [form, setForm] = useState({ selfMadeInvoice: "", actualInvoice: "" });
+  const [records, setRecords] = useState([]);
+  const [checked, setChecked] = useState([]);
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const add = (event) => {
+    event.preventDefault();
+    if (!form.selfMadeInvoice.trim() || !form.actualInvoice.trim()) return;
+    setRecords((current) => [...current, { ...form, id: crypto.randomUUID() }]);
+    setForm({ selfMadeInvoice: "", actualInvoice: "" });
+  };
+  const save = async () => {
+    const result = await onSave(records);
+    if (result) {
+      setRecords([]);
+      setChecked([]);
+    }
+  };
+  return (
+    <>
+      <section className="card">
+        <div className="card-heading">
+          <div>
+            <h2>Add invoice relationship</h2>
+            <p>Link a self-made invoice number to its actual invoice number.</p>
+          </div>
+        </div>
+        <form className="search-form" onSubmit={add}>
+          <label className="field">
+            <span>Self-Made Invoice#</span>
+            <input required maxLength={500} value={form.selfMadeInvoice} onChange={(event) => update("selfMadeInvoice", event.target.value)} />
+          </label>
+          <label className="field">
+            <span>Actual Invoice#</span>
+            <input required maxLength={500} value={form.actualInvoice} onChange={(event) => update("actualInvoice", event.target.value)} />
+          </label>
+          <div className="form-actions">
+            <button className="button button-light">Add to batch</button>
+          </div>
+        </form>
+        <p className="helper-text">Existing invoice pairs are skipped. New pairs are added to TNAOC Invoice Relation.</p>
+      </section>
+      <section className="card results-card">
+        <div className="card-heading">
+          <div><h2>Unsaved batch</h2><p>{records.length} relationship(s) queued.</p></div>
+          <div className="button-row">
+            <button className="button button-light" disabled={!checked.length} onClick={() => {
+              setRecords(records.filter((_, index) => !checked.includes(index)));
+              setChecked([]);
+            }}>Remove selected</button>
+            <button className="button button-light" disabled={!records.length} onClick={() => {
+              setRecords([]);
+              setChecked([]);
+            }}>Clear batch</button>
+            <button className="button button-primary" disabled={busy || !records.length} onClick={save}>Save batch</button>
+          </div>
+        </div>
+        <Table
+          columns={[
+            { key: "selfMadeInvoice", label: "Self-Made Invoice#" },
+            { key: "actualInvoice", label: "Actual Invoice#" },
+          ]}
+          rows={records}
+          selectable
+          selected={checked}
+          onSelectionChange={setChecked}
+          empty="Add one or more invoice pairs to the batch."
+        />
       </section>
     </>
   );

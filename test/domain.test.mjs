@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   findCombinedMatches,
   findInProcess,
+  insertInvoiceRelations,
   normalizeAmount,
   parseInvoiceNumbers,
   upsertInvoicePool,
@@ -30,6 +31,38 @@ test("mail date accepts supported formats and rejects impossible dates", () => {
   assert.equal(validateDate("2/28/2026"), "2026-02-28");
   assert.throws(() => validateDate("2026-02-30", "mailed date"), /valid mailed date/);
   assert.throws(() => validateDate("", "mailed date", true), /Enter mailed date/);
+});
+
+test("Invoice Relation adds new pairs, skips existing pairs, and rejects duplicate batch pairs", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      if (sql.includes('INSERT INTO "TNAOC"."Invoice Relation"')) {
+        return { rows: values[0] === "Already linked" ? [] : [{ ID: 1 }] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const result = await insertInvoiceRelations(client, [
+    { selfMadeInvoice: "Already linked", actualInvoice: "INV-1" },
+    { selfMadeInvoice: "NEW-1", actualInvoice: "INV-2" },
+  ]);
+  assert.deepEqual(result, { added: 1, skipped: 1 });
+  assert.equal(calls.filter(({ sql }) => sql.includes('INSERT INTO "TNAOC"."Invoice Relation"')).length, 2);
+  assert.match(calls[1].sql, /WHERE NOT EXISTS/);
+  assert.deepEqual(calls.at(-1), { sql: "COMMIT", values: undefined });
+
+  const queriesBeforeInvalidBatch = calls.length;
+  await assert.rejects(
+    insertInvoiceRelations(client, [
+      { selfMadeInvoice: "INV-1", actualInvoice: "INV-2" },
+      { selfMadeInvoice: " inv-1 ", actualInvoice: "inv-2" },
+    ]),
+    /Duplicate invoice relationship/,
+  );
+  assert.equal(calls.length, queriesBeforeInvalidBatch);
 });
 
 test("CBS imports insert every invoice field and only update the seven mapped fields on UUID conflicts", async () => {

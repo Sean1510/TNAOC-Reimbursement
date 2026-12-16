@@ -6,7 +6,7 @@ A browser-based reimbursement workspace backed by the existing Neon PostgreSQL d
 
 - Search payment records by invoice, amount, or vendor/payee.
 - Review regular and special payments by next action.
-- Add special payments, update mailing details, and edit delivery notes.
+- Add invoice relationships and special payments, update mailing details, and edit delivery notes.
 - Sign in with an HTTP-only session cookie and same-origin protected writes.
 
 ## Local development
@@ -39,7 +39,7 @@ The FCMS My Invoice Pool snippet is run manually from browser DevTools; it is no
 
 Rows are matched by the composite key (`Inv No#`, `Billing Date`). Existing rows with the same composite key refresh the FCMS fields; rows that share an invoice number but have different billing dates remain distinct. The `Detail` and `Invoice Image` fields contain their visible link labels. The database migration replaces the old `Inv No#`-only primary key after checking for null dates or duplicate key pairs, and creates the `TNAOC."InvoicePoolImportTokens"` table required for authorization.
 
-MAS spreadsheet parsing and `Add_Or_Update` ingestion are still deferred. Existing reimbursement tables live in the `TNAOC` schema. The app also uses `TNAOC."Invoice Relation"` and `TNAOC."Special Payment"`; special payments can be entered in the app.
+MAS spreadsheet parsing and `Add_Or_Update` ingestion are still deferred. Existing reimbursement tables live in the `TNAOC` schema. The app also uses `TNAOC."Invoice Relation"` and `TNAOC."Special Payment"`; invoice relationships and special payments can be entered in the app.
 
 ## Deploy to Netlify
 
