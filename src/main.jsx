@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -49,6 +49,7 @@ const MAIL_COLUMNS = [
 ];
 
 const tabsByIndex = Object.fromEntries(TABS.map(([key, label]) => [key, label]));
+const SORT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -69,8 +70,46 @@ async function api(path, options = {}) {
   return result;
 }
 
-function Table({ columns, rows, selectable = false, selected = [], onSelectionChange, empty = "No records to display." }) {
+function tableCellValue(row, column) {
+  return String(Array.isArray(row) ? row[column.key] ?? "" : row[column.key] ?? "");
+}
+
+function Table({
+  columns,
+  rows,
+  selectable = false,
+  selected = [],
+  onSelectionChange,
+  empty = "No records to display.",
+  columnTools = false,
+}) {
+  const [filters, setFilters] = useState({});
+  const [sort, setSort] = useState(null);
   const selection = new Set(selected);
+  const visibleRows = useMemo(() => {
+    const filtered = rows
+      .map((row, index) => ({ row, index }))
+      .filter(({ row }) => !columnTools || columns.every((column) => {
+        const filter = String(filters[column.key] ?? "").trim().toLocaleLowerCase("en-US");
+        return !filter || tableCellValue(row, column).toLocaleLowerCase("en-US").includes(filter);
+      }));
+    if (!columnTools || !sort) return filtered;
+
+    const direction = sort.direction === "asc" ? 1 : -1;
+    return filtered.sort((left, right) => {
+      const leftValue = tableCellValue(left.row, { key: sort.key }).trim();
+      const rightValue = tableCellValue(right.row, { key: sort.key }).trim();
+      if (!leftValue && rightValue) return 1;
+      if (leftValue && !rightValue) return -1;
+      return SORT_COLLATOR.compare(leftValue, rightValue) * direction || left.index - right.index;
+    });
+  }, [columnTools, columns, filters, rows, sort]);
+
+  useEffect(() => {
+    setFilters({});
+    setSort(null);
+  }, [rows]);
+
   const setRow = (index, checked) => {
     const next = new Set(selection);
     if (checked) next.add(index);
@@ -81,10 +120,7 @@ function Table({ columns, rows, selectable = false, selected = [], onSelectionCh
     const values = [
       columns.map((column) => column.label),
       ...indexes.map((index) =>
-        columns.map((column) => {
-          const row = rows[index];
-          return String(Array.isArray(row) ? row[column.key] ?? "" : row[column.key] ?? "");
-        }),
+        columns.map((column) => tableCellValue(rows[index], column)),
       ),
     ];
     await navigator.clipboard.writeText(values.map((row) => row.join("\t")).join("\n"));
@@ -94,7 +130,11 @@ function Table({ columns, rows, selectable = false, selected = [], onSelectionCh
     <div className="table-shell">
       {selectable && (
         <div className="table-actions">
-          <button className="button button-light button-small" onClick={() => onSelectionChange?.(rows.map((_, index) => index))}>Select all</button>
+          <button className="button button-light button-small" onClick={() => onSelectionChange?.(
+            columnTools
+              ? [...new Set([...selected, ...visibleRows.map(({ index }) => index)])].sort((a, b) => a - b)
+              : rows.map((_, index) => index),
+          )}>{columnTools ? "Select visible" : "Select all"}</button>
           <button className="button button-light button-small" onClick={() => onSelectionChange?.([])}>Deselect all</button>
           <button
             className="button button-light button-small"
@@ -104,8 +144,9 @@ function Table({ columns, rows, selectable = false, selected = [], onSelectionCh
           <button
             className="button button-light button-small"
             disabled={!rows.length}
-            onClick={() => copy(rows.map((_, index) => index))}
-          >Copy all</button>
+            onClick={() => copy(visibleRows.map(({ index }) => index))}
+          >{columnTools ? "Copy visible" : "Copy all"}</button>
+          {columnTools && <span className="table-count">Showing {visibleRows.length} of {rows.length}</span>}
         </div>
       )}
       <div className="table-scroll">
@@ -113,30 +154,69 @@ function Table({ columns, rows, selectable = false, selected = [], onSelectionCh
           <thead>
             <tr>
               {selectable && <th className="select-cell">Select</th>}
-              {columns.map((column) => <th key={column.key}>{column.label}</th>)}
+              {columns.map((column) => (
+                <th
+                  key={column.key}
+                  aria-sort={sort?.key === column.key
+                    ? sort.direction === "asc" ? "ascending" : "descending"
+                    : undefined}
+                >
+                  {columnTools ? (
+                    <>
+                      <button
+                        type="button"
+                        className="table-sort-button"
+                        onClick={() => setSort((current) => current?.key === column.key
+                          ? { key: column.key, direction: current.direction === "asc" ? "desc" : "asc" }
+                          : { key: column.key, direction: "asc" })}
+                      >
+                        {column.label}
+                        <span aria-hidden="true">
+                          {sort?.key === column.key ? sort.direction === "asc" ? "↑" : "↓" : "↕"}
+                        </span>
+                      </button>
+                      <input
+                        type="search"
+                        className="column-filter"
+                        aria-label={`Filter ${column.label}`}
+                        placeholder="Filter..."
+                        value={filters[column.key] ?? ""}
+                        onChange={(event) => setFilters((current) => ({
+                          ...current,
+                          [column.key]: event.target.value,
+                        }))}
+                      />
+                    </>
+                  ) : column.label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
+            {visibleRows.map(({ row, index }, visibleIndex) => (
               <tr key={row.id ?? row.key ?? index}>
                 {selectable && (
                   <td className="select-cell">
                     <input
                       type="checkbox"
-                      aria-label={`Select row ${index + 1}`}
+                      aria-label={`Select row ${visibleIndex + 1}`}
                       checked={selection.has(index)}
                       onChange={(event) => setRow(index, event.target.checked)}
                     />
                   </td>
                 )}
                 {columns.map((column) => (
-                  <td key={column.key}>
-                    {String(Array.isArray(row) ? row[column.key] ?? "" : row[column.key] ?? "")}
-                  </td>
+                  <td key={column.key}>{tableCellValue(row, column)}</td>
                 ))}
               </tr>
             ))}
-            {!rows.length && <tr><td className="empty-cell" colSpan={columns.length + Number(selectable)}>{empty}</td></tr>}
+            {!visibleRows.length && (
+              <tr>
+                <td className="empty-cell" colSpan={columns.length + Number(selectable)}>
+                  {columnTools && rows.length ? "No rows match the current filters." : empty}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -573,7 +653,7 @@ function SearchTab({ parties, busy, onSearch, onClear, rows, columns, selected, 
           <p className="helper-text field-wide">Vendor/payee applies to regular records only. Special payments are matched by amount or invoice number.</p>
         </form>
       </section>
-      <section className="card results-card"><div className="card-heading"><div><h2>Payment results</h2><p>{rows.length ? `${rows.length} row(s)` : "Run a search to see matching records."}</p></div></div><Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} /></section>
+      <section className="card results-card"><div className="card-heading"><div><h2>Payment results</h2><p>{rows.length ? `${rows.length} row(s)` : "Run a search to see matching records."}</p></div></div><Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} columnTools /></section>
     </>
   );
 }
@@ -586,7 +666,7 @@ function ProcessTab({ busy, rows, columns, selected, onSelected, onRefresh }) {
       </div>
       <section className="card results-card">
         <div className="card-heading"><div><h2>Next actions</h2><p>Items closest to payment are listed first.</p></div><button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh In Process</button></div>
-        <Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Select Refresh In Process to load current items." />
+        <Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Select Refresh In Process to load current items." columnTools />
       </section>
     </>
   );
