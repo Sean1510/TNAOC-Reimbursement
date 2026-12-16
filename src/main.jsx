@@ -506,7 +506,7 @@ function InvoicePoolImportTab({ busy, token, onGenerate }) {
           <li>Open Sources &gt; Snippets, paste <code>tools/invoice-pool-import-snippet.js</code>, and run it from the FCMS page.</li>
           <li>Paste the token when prompted and confirm the row count before import.</li>
         </ol>
-        <p>Rows match on Inv No#. Existing rows refresh the source fields; Detail and Invoice Image store the visible link labels.</p>
+        <p>Rows match on Inv No# + Billing Date. Existing matching rows refresh the source fields; Detail and Invoice Image store the visible link labels.</p>
         <p>The snippet sends data to the reimbursement API. The Neon connection string stays on the server.</p>
       </div>
     </section>

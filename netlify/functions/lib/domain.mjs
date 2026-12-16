@@ -747,6 +747,9 @@ function normalizeInvoicePoolRecord(record, index) {
   if (!values["Inv No#"] || values["Inv No#"].length > 500) {
     throw new Error(`Invoice Pool row ${index + 1} must have a valid Inv No#.`);
   }
+  if (!values["Billing Date"]) {
+    throw new Error(`Invoice Pool row ${index + 1} must have a valid Billing Date.`);
+  }
   return values;
 }
 
@@ -758,17 +761,20 @@ export async function upsertInvoicePool(client, records) {
     throw new Error("Import no more than 10,000 Invoice Pool rows at a time.");
   }
   const normalized = records.map(normalizeInvoicePoolRecord);
-  const invoiceNumbers = new Set();
+  const invoiceKeys = new Set();
   for (const record of normalized) {
-    if (invoiceNumbers.has(record["Inv No#"])) {
-      throw new Error(`Duplicate Invoice Pool Inv No# "${record["Inv No#"]}" in this import.`);
+    const key = `${record["Inv No#"]}\u0000${record["Billing Date"]}`;
+    if (invoiceKeys.has(key)) {
+      throw new Error(
+        `Duplicate Invoice Pool key ("${record["Inv No#"]}", "${record["Billing Date"]}") in this import.`,
+      );
     }
-    invoiceNumbers.add(record["Inv No#"]);
+    invoiceKeys.add(key);
   }
 
   const columnSql = INVOICE_POOL_COLUMNS.map((column) => `"${column}"`).join(", ");
   const updates = INVOICE_POOL_COLUMNS
-    .filter((column) => column !== "Inv No#")
+    .filter((column) => !["Inv No#", "Billing Date"].includes(column))
     .map((column) => `"${column}" = EXCLUDED."${column}"`)
     .join(", ");
   const batchSize = 500;
@@ -782,7 +788,7 @@ export async function upsertInvoicePool(client, records) {
       return `(${row.map((_, columnIndex) => `$${start + columnIndex}`).join(", ")})`;
     });
     await client.query(
-      `INSERT INTO "TNAOC"."InvoicePool" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("Inv No#") DO UPDATE SET ${updates}`,
+      `INSERT INTO "TNAOC"."InvoicePool" (${columnSql}) VALUES ${placeholders.join(", ")} ON CONFLICT ("Inv No#", "Billing Date") DO UPDATE SET ${updates}`,
       values,
     );
   }

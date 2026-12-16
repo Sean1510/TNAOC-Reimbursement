@@ -93,8 +93,10 @@
     return { records, navbar };
   }
 
-  function invoiceNumbersKey(grid) {
-    return grid.records.map((record) => record["Inv No#"]).join(",");
+  function invoiceKeysKey(grid) {
+    return grid.records
+      .map((record) => `${record["Inv No#"]}\u0000${record["Billing Date"]}`)
+      .join(",");
   }
 
   function pagePosition(grid) {
@@ -119,7 +121,7 @@
       try {
         const grid = findGrid();
         if (pagePosition(grid).currentPage === expectedPage &&
-          invoiceNumbersKey(grid) !== previousInvoiceNumbers) {
+          invoiceKeysKey(grid) !== previousInvoiceNumbers) {
           return grid;
         }
       } catch {
@@ -130,7 +132,7 @@
   }
 
   try {
-    const byInvoiceNumber = new Map();
+    const byInvoiceKey = new Map();
     const seenPages = new Set();
     let pagesRead = 0;
     let grid = findGrid();
@@ -138,7 +140,7 @@
     if (position.currentPage > 1) {
       const firstPage = grid.navbar.querySelector('button[title="First Page"]');
       if (!firstPage) throw new Error("Could not find the FCMS Invoice Pool First Page button.");
-      const previousInvoiceNumbers = invoiceNumbersKey(grid);
+      const previousInvoiceNumbers = invoiceKeysKey(grid);
       firstPage.click();
       grid = await waitForPageChange(1, previousInvoiceNumbers);
       if (!grid) {
@@ -154,7 +156,7 @@
       if (!grid.records.length) {
         throw new Error("No Invoice Pool rows were found. Check the FCMS search filters.");
       }
-      const key = `${grid.navbar.innerText}|${invoiceNumbersKey(grid)}`;
+      const key = `${grid.navbar.innerText}|${invoiceKeysKey(grid)}`;
       if (seenPages.has(key)) {
         throw new Error("FCMS Invoice Pool pagination returned a page twice; stopped before importing.");
       }
@@ -163,23 +165,30 @@
 
       for (const record of grid.records) {
         const invoiceNumber = record["Inv No#"];
-        const previous = byInvoiceNumber.get(invoiceNumber);
-        if (previous && JSON.stringify(previous) !== JSON.stringify(record)) {
-          throw new Error(`FCMS returned conflicting rows for Inv No# ${invoiceNumber}; stopped before importing.`);
+        const billingDate = record["Billing Date"];
+        if (!billingDate) {
+          throw new Error(`Inv No# ${invoiceNumber} has no Billing Date; stopped before importing.`);
         }
-        byInvoiceNumber.set(invoiceNumber, record);
+        const invoiceKey = `${invoiceNumber}\u0000${billingDate}`;
+        const previous = byInvoiceKey.get(invoiceKey);
+        if (previous && JSON.stringify(previous) !== JSON.stringify(record)) {
+          throw new Error(
+            `FCMS returned conflicting rows for Inv No# ${invoiceNumber} and Billing Date ${billingDate}; stopped before importing.`,
+          );
+        }
+        byInvoiceKey.set(invoiceKey, record);
       }
 
       if (pagesRead === 1 || pagesRead % 5 === 0 || position.currentPage === position.totalPages) {
         console.info(
-          `Reading Invoice Pool page ${position.currentPage}/${position.totalPages}: ${byInvoiceNumber.size} unique row(s) collected.`,
+          `Reading Invoice Pool page ${position.currentPage}/${position.totalPages}: ${byInvoiceKey.size} unique row(s) collected.`,
         );
       }
 
       if (position.currentPage >= position.totalPages) break;
       const next = grid.navbar.querySelector('button[title="Next Page"]');
       if (!next) throw new Error("Could not find the FCMS Invoice Pool Next Page button.");
-      const previousInvoiceNumbers = invoiceNumbersKey(grid);
+      const previousInvoiceNumbers = invoiceKeysKey(grid);
       next.click();
       grid = await waitForPageChange(position.currentPage + 1, previousInvoiceNumbers);
       if (!grid) {
@@ -189,7 +198,7 @@
       }
     }
 
-    const records = [...byInvoiceNumber.values()];
+    const records = [...byInvoiceKey.values()];
     if (records.length > 10000) {
       throw new Error(`Found ${records.length} rows; the import API limit is 10,000 rows per run.`);
     }
@@ -202,12 +211,12 @@
     if (!token?.trim()) return;
     if (!confirm(
       `Import ${records.length} Invoice Pool row(s) from ${pagesRead} page(s)? ` +
-      "Existing Inv No# rows will refresh all FCMS fields.",
+      "Rows match on Inv No# + Billing Date; existing keys will refresh FCMS fields.",
     )) {
       return;
     }
 
-    console.info(`Invoice Pool import: collected ${records.length} unique rows from ${pagesRead} page(s).`);
+    console.info(`Invoice Pool import: collected ${records.length} unique keys from ${pagesRead} page(s).`);
     const response = await fetch(`${apiOrigin}/api/invoice-pool/import`, {
       method: "POST",
       mode: "cors",

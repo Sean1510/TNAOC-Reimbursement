@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePoolImportTokens" (
 
 CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePool" (
   "Inv Code" text,
-  "Inv No#" text PRIMARY KEY,
+  "Inv No#" text NOT NULL,
   "Detail" text,
   "Invoice Image" text,
   "Invoice Category" text,
@@ -72,14 +72,57 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePool" (
   "Billing Amount" numeric,
   "Reference Status" text,
   "Ref Reim No#" text,
-  "Billing Date" date,
+  "Billing Date" date NOT NULL,
   "Deadline" date,
   "Vat Date" date,
   "Business Place" text,
   "TIN Code" text,
   "Vender1" text,
-  "Inv# Operator" text
+  "Inv# Operator" text,
+  CONSTRAINT "InvoicePool_pkey" PRIMARY KEY ("Inv No#", "Billing Date")
 );
+
+DO $$
+DECLARE
+  existing_pk_name text;
+  existing_pk_definition text;
+BEGIN
+  SELECT conname, pg_get_constraintdef(oid)
+  INTO existing_pk_name, existing_pk_definition
+  FROM pg_constraint
+  WHERE conrelid = '"TNAOC"."InvoicePool"'::regclass AND contype = 'p';
+
+  IF existing_pk_definition IS DISTINCT FROM 'PRIMARY KEY ("Inv No#", "Billing Date")' THEN
+    IF EXISTS (
+      SELECT 1 FROM "TNAOC"."InvoicePool"
+      WHERE "Inv No#" IS NULL OR "Billing Date" IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Cannot migrate InvoicePool primary key: Inv No# and Billing Date must not be null.';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM "TNAOC"."InvoicePool"
+      GROUP BY "Inv No#", "Billing Date"
+      HAVING COUNT(*) > 1
+    ) THEN
+      RAISE EXCEPTION 'Cannot migrate InvoicePool primary key: duplicate (Inv No#, Billing Date) pairs exist.';
+    END IF;
+
+    IF existing_pk_name IS NOT NULL THEN
+      EXECUTE format(
+        'ALTER TABLE "TNAOC"."InvoicePool" DROP CONSTRAINT %I',
+        existing_pk_name
+      );
+    END IF;
+
+    ALTER TABLE "TNAOC"."InvoicePool"
+      ALTER COLUMN "Inv No#" SET NOT NULL,
+      ALTER COLUMN "Billing Date" SET NOT NULL;
+    ALTER TABLE "TNAOC"."InvoicePool"
+      ADD CONSTRAINT "InvoicePool_pkey" PRIMARY KEY ("Inv No#", "Billing Date");
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS "InvoicePool_ref_reim_no_idx"
   ON "TNAOC"."InvoicePool" ("Ref Reim No#");

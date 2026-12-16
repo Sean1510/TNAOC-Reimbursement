@@ -158,7 +158,7 @@ test("FinanceQueryEP imports reject missing Doc No, invalid dates, and duplicate
   assert.equal(queries, 0);
 });
 
-test("Invoice Pool imports upsert by Inv No# and update the mapped source columns", async () => {
+test("Invoice Pool imports upsert by Inv No# and Billing Date", async () => {
   const columns = [
     "Inv Code", "Inv No#", "Detail", "Invoice Image", "Invoice Category",
     "VIM Invoice Category", "Currency Code", "Vender", "Vhd Free Amt",
@@ -192,14 +192,38 @@ test("Invoice Pool imports upsert by Inv No# and update the mapped source column
   assert.equal(await upsertInvoicePool(client, [record]), 1);
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /INSERT INTO "TNAOC"\."InvoicePool"/);
-  assert.match(calls[0].sql, /ON CONFLICT \("Inv No#"\) DO UPDATE SET/);
+  assert.match(calls[0].sql, /ON CONFLICT \("Inv No#", "Billing Date"\) DO UPDATE SET/);
   assert.match(calls[0].sql, /"Billing Amount" = EXCLUDED\."Billing Amount"/);
   assert.doesNotMatch(calls[0].sql, /"Inv No#" = EXCLUDED\."Inv No#"/);
+  assert.doesNotMatch(calls[0].sql, /"Billing Date" = EXCLUDED\."Billing Date"/);
   assert.equal(calls[0].values[columns.indexOf("Billing Amount")], "109.95");
   assert.equal(calls[0].values[columns.indexOf("Billing Date")], "2026-12-11");
 });
 
-test("Invoice Pool imports reject missing invoice numbers, invalid dates, and duplicate keys before writing", async () => {
+test("Invoice Pool imports allow repeated invoice numbers with different billing dates", async () => {
+  const columns = [
+    "Inv Code", "Inv No#", "Detail", "Invoice Image", "Invoice Category",
+    "VIM Invoice Category", "Currency Code", "Vender", "Vhd Free Amt",
+    "Billing Amount", "Reference Status", "Ref Reim No#", "Billing Date",
+    "Deadline", "Vat Date", "Business Place", "TIN Code", "Vender1", "Inv# Operator",
+  ];
+  const first = Object.fromEntries(columns.map((column) => [column, null]));
+  Object.assign(first, { "Inv No#": "BMW-downpay", "Billing Date": "2026-01-15" });
+  const second = { ...first, "Billing Date": "2026-02-15" };
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [] };
+    },
+  };
+
+  assert.equal(await upsertInvoicePool(client, [first, second]), 2);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /ON CONFLICT \("Inv No#", "Billing Date"\)/);
+});
+
+test("Invoice Pool imports reject missing invoice keys, invalid dates, and duplicate composite keys before writing", async () => {
   const columns = [
     "Inv Code", "Inv No#", "Detail", "Invoice Image", "Invoice Category",
     "VIM Invoice Category", "Currency Code", "Vender", "Vhd Free Amt",
@@ -208,13 +232,16 @@ test("Invoice Pool imports reject missing invoice numbers, invalid dates, and du
   ];
   const record = Object.fromEntries(columns.map((column) => [column, null]));
   record["Inv No#"] = "INV-1";
-  record.Deadline = "2026-02-31";
+  record["Billing Date"] = "2026-02-31";
   let queries = 0;
   const client = { async query() { queries += 1; return { rows: [] }; } };
 
-  await assert.rejects(upsertInvoicePool(client, [record]), /invalid "Deadline" date/);
-  record.Deadline = null;
-  await assert.rejects(upsertInvoicePool(client, [record, record]), /Duplicate Invoice Pool Inv No#/);
+  await assert.rejects(upsertInvoicePool(client, [record]), /invalid "Billing Date" date/);
+  record["Billing Date"] = "2026-02-28";
+  await assert.rejects(upsertInvoicePool(client, [record, record]), /Duplicate Invoice Pool key/);
+  record["Billing Date"] = null;
+  await assert.rejects(upsertInvoicePool(client, [record]), /must have a valid Billing Date/);
+  record["Billing Date"] = "2026-02-28";
   record["Inv No#"] = null;
   await assert.rejects(upsertInvoicePool(client, [record]), /must have a valid Inv No#/);
   assert.equal(queries, 0);
