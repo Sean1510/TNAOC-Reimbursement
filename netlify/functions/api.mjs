@@ -4,6 +4,7 @@ import {
   findCombinedMatches,
   findInProcess,
   findMailRecords,
+  insertInvoiceRelations,
   insertSpecialPayments,
   normalizeAmount,
   parseInvoiceNumbers,
@@ -500,6 +501,11 @@ async function route(event) {
   if (path === "/api/special-payments" && method === "POST") {
     const count = await withClient((client) => insertSpecialPayments(client, body.records));
     return json(200, { count });
+  }
+
+  if (path === "/api/invoice-relations" && method === "POST") {
+    const result = await withClient((client) => insertInvoiceRelations(client, body.records));
+    return json(200, result);
   }
 
   return json(404, { error: "API endpoint not found." });

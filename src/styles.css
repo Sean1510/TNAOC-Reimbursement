@@ -38,7 +38,10 @@ button:disabled { opacity: .58; cursor: not-allowed; }
 .sidebar { background: #fff; border-right: 1px solid var(--line); padding: 28px 14px 20px; display: flex; flex-direction: column; }
 .eyebrow { color: #7690a6; font-size: 10px; font-weight: 700; letter-spacing: .13em; margin: 0 0 8px; }
 .side-eyebrow { padding: 0 13px; margin-bottom: 12px; }
-.sidebar nav { display: grid; gap: 4px; }
+.sidebar nav { display: grid; gap: 17px; }
+.nav-group { display: grid; gap: 3px; }
+.nav-group-heading { display: grid; gap: 3px; padding: 0 12px 5px; color: #35536b; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.nav-group-heading small { color: #8295a6; font-size: 9px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .nav-item { width: 100%; border: 0; color: #536b80; border-radius: 8px; background: transparent; padding: 11px 12px; display: flex; align-items: center; text-align: left; font-size: 13px; font-weight: 600; transition: background .15s, color .15s; }
 .nav-item:hover { background: #f1f6fa; color: var(--navy); }
 .nav-item.active { color: #125c93; background: #eaf4fb; }
@@ -109,6 +112,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .notice { border-radius: 8px; padding: 11px 13px; margin: 0 0 15px; font-size: 12px; line-height: 1.5; }
 .notice-error { border: 1px solid #f1d0cc; background: #fff4f2; color: #9a372d; }
 .notice-success { border: 1px solid #cde8d9; background: #f0fbf4; color: #26734a; }
+.notice-info { border: 1px solid #d5e6f2; background: #f0f7fc; color: #365e7a; }
 .login-page { min-height: 100vh; padding: 25px; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 20%, #e8f3fa 0, #f3f6f9 52%); }
 .login-card { width: min(100%, 410px); background: white; border: 1px solid #e1e9ef; border-radius: 15px; padding: 34px; box-shadow: 0 16px 46px rgba(21, 54, 80, .1); }
 .login-card .brand-mark { margin-bottom: 21px; }
@@ -127,7 +131,9 @@ tbody tr:last-child td { border-bottom: 0; }
   .workspace { display: block; min-height: calc(100vh - 62px); }
   .sidebar { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .side-eyebrow, .side-foot { display: none; }
-  .sidebar nav { display: flex; width: max-content; gap: 5px; }
+  .sidebar nav { display: flex; width: max-content; gap: 16px; }
+  .nav-group { align-content: start; }
+  .nav-group-heading { padding: 0 8px 4px; }
   .nav-item { width: auto; white-space: nowrap; padding: 9px 11px; font-size: 11px; }
   .nav-indicator { display: none; }
   .content { padding: 22px 13px 35px; }
