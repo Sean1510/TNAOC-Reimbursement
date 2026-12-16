@@ -812,7 +812,7 @@ function NotesTab({ busy, rows, selected, onSelected, onRefresh, onSave }) {
   return (
     <section className="card results-card">
       <div className="card-heading"><div><h2>Delivery records</h2><p>FinanceQueryEP is limited to App = YIWU XIANG; Special Payment records are also included.</p></div><button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh delivery records</button></div>
-      <Table columns={MAIL_COLUMNS.map(([key, label]) => ({ key, label }))} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Refresh the list to load delivery records." />
+      <Table columns={MAIL_COLUMNS.map(([key, label]) => ({ key, label }))} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Refresh the list to load delivery records." columnTools />
       <div className="note-editor">
         <label className="field"><span>Delivery note {current ? `— ${current.invoice || current.key}` : "— select exactly one record"}</span><textarea rows="3" disabled={!current} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         <button className="button button-primary" disabled={busy || !current} onClick={() => onSave({ table: current.table, key: current.key }, note)}>Save note</button>
