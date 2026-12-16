@@ -178,5 +178,63 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."Special Payment" (
   "Note" text
 );
 
+DO $$
+DECLARE
+  id_is_identity text;
+  sequence_name text;
+  sequence_last_value bigint;
+  sequence_is_called boolean;
+  max_id bigint;
+BEGIN
+  SELECT is_identity
+  INTO id_is_identity
+  FROM information_schema.columns
+  WHERE table_schema = 'TNAOC'
+    AND table_name = 'Special Payment'
+    AND column_name = 'ID';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cannot enable Special Payment ID generation: the ID column does not exist.';
+  END IF;
+
+  IF id_is_identity <> 'YES' THEN
+    sequence_name := pg_get_serial_sequence('"TNAOC"."Special Payment"', 'ID');
+    IF sequence_name IS NULL THEN
+      CREATE SEQUENCE IF NOT EXISTS "TNAOC"."SpecialPayment_ID_migration_seq";
+      ALTER SEQUENCE "TNAOC"."SpecialPayment_ID_migration_seq"
+        OWNED BY "TNAOC"."Special Payment"."ID";
+      sequence_name := pg_get_serial_sequence('"TNAOC"."Special Payment"', 'ID');
+    END IF;
+    IF sequence_name IS NULL THEN
+      RAISE EXCEPTION 'Cannot enable Special Payment ID generation: no sequence is associated with ID.';
+    END IF;
+    EXECUTE format(
+      'ALTER TABLE "TNAOC"."Special Payment" ALTER COLUMN "ID" SET DEFAULT nextval(%L::regclass)',
+      sequence_name
+    );
+  END IF;
+
+  sequence_name := pg_get_serial_sequence('"TNAOC"."Special Payment"', 'ID');
+  IF sequence_name IS NULL THEN
+    RAISE EXCEPTION 'Cannot enable Special Payment ID generation: the ID sequence was not created.';
+  END IF;
+
+  SELECT MAX("ID") INTO max_id
+  FROM "TNAOC"."Special Payment";
+
+  IF max_id IS NOT NULL THEN
+    EXECUTE format(
+      'SELECT last_value, is_called FROM %s',
+      sequence_name::regclass
+    )
+    INTO sequence_last_value, sequence_is_called;
+
+    IF max_id > sequence_last_value OR
+      (max_id = sequence_last_value AND NOT sequence_is_called) THEN
+      PERFORM setval(sequence_name::regclass, GREATEST(max_id, 1), true);
+    END IF;
+  END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS "SpecialPayment_invoice_idx"
   ON "TNAOC"."Special Payment" ("Invoice#");
