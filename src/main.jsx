@@ -132,7 +132,7 @@ function Table({
         <div className="table-actions">
           <button className="button button-light button-small" onClick={() => onSelectionChange?.(
             columnTools
-              ? [...new Set([...selected, ...visibleRows.map(({ index }) => index)])].sort((a, b) => a - b)
+              ? visibleRows.map(({ index }) => index)
               : rows.map((_, index) => index),
           )}>{columnTools ? "Select visible" : "Select all"}</button>
           <button className="button button-light button-small" onClick={() => onSelectionChange?.([])}>Deselect all</button>
@@ -143,7 +143,7 @@ function Table({
           >Copy selected</button>
           <button
             className="button button-light button-small"
-            disabled={!rows.length}
+            disabled={columnTools ? !visibleRows.length : !rows.length}
             onClick={() => copy(visibleRows.map(({ index }) => index))}
           >{columnTools ? "Copy visible" : "Copy all"}</button>
           {columnTools && <span className="table-count">Showing {visibleRows.length} of {rows.length}</span>}
@@ -673,7 +673,10 @@ function ProcessTab({ busy, rows, columns, selected, onSelected, onRefresh }) {
 }
 
 function SpecialTab({ busy, onSave }) {
-  const [form, setForm] = useState({ amount: "", invoice: "", mailedDate: "", tracking: "", note: "" });
+  const [form, setForm] = useState({
+    amount: "", invoice: "", tax: "", employeeCount: "", approvalEmail: "",
+    invoiceEmail: "", package: "", mailedDate: "", tracking: "", note: "",
+  });
   const [records, setRecords] = useState([]);
   const [checked, setChecked] = useState([]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -681,7 +684,10 @@ function SpecialTab({ busy, onSave }) {
     event.preventDefault();
     if (!form.amount.trim() || !form.invoice.trim()) return;
     setRecords((current) => [...current, { ...form, id: crypto.randomUUID() }]);
-    setForm({ amount: "", invoice: "", mailedDate: "", tracking: "", note: "" });
+    setForm({
+      amount: "", invoice: "", tax: "", employeeCount: "", approvalEmail: "",
+      invoiceEmail: "", package: "", mailedDate: "", tracking: "", note: "",
+    });
   };
   const save = async () => {
     const result = await onSave(records);
@@ -694,6 +700,11 @@ function SpecialTab({ busy, onSave }) {
         <form className="search-form" onSubmit={add}>
           <label className="field"><span>Amount</span><input required inputMode="decimal" value={form.amount} onChange={(event) => update("amount", event.target.value)} placeholder="1234.56" /></label>
           <label className="field"><span>Invoice #</span><input required value={form.invoice} onChange={(event) => update("invoice", event.target.value)} /></label>
+          <label className="field"><span>Tax <em>optional</em></span><input type="number" step="any" value={form.tax} onChange={(event) => update("tax", event.target.value)} /></label>
+          <label className="field"><span>Number of Employees <em>optional</em></span><input type="number" min="0" step="1" value={form.employeeCount} onChange={(event) => update("employeeCount", event.target.value)} /></label>
+          <label className="field"><span>Approval Email <em>optional</em></span><input value={form.approvalEmail} onChange={(event) => update("approvalEmail", event.target.value)} /></label>
+          <label className="field"><span>Invoice Email <em>optional</em></span><input value={form.invoiceEmail} onChange={(event) => update("invoiceEmail", event.target.value)} /></label>
+          <label className="field"><span>Package <em>optional</em></span><input value={form.package} onChange={(event) => update("package", event.target.value)} /></label>
           <label className="field"><span>Mailed Date <em>optional</em></span><input type="date" value={form.mailedDate} onChange={(event) => update("mailedDate", event.target.value)} /></label>
           <label className="field"><span>Tracking # <em>optional</em></span><input value={form.tracking} onChange={(event) => update("tracking", event.target.value)} /></label>
           <label className="field field-wide"><span>Note <em>optional</em></span><textarea rows="2" value={form.note} onChange={(event) => update("note", event.target.value)} /></label>
@@ -704,6 +715,9 @@ function SpecialTab({ busy, onSave }) {
         <div className="card-heading"><div><h2>Unsaved batch</h2><p>{records.length} record(s) queued.</p></div><div className="button-row"><button className="button button-light" disabled={!checked.length} onClick={() => { setRecords(records.filter((_, index) => !checked.includes(index))); setChecked([]); }}>Remove selected</button><button className="button button-light" disabled={!records.length} onClick={() => { setRecords([]); setChecked([]); }}>Clear batch</button><button className="button button-primary" disabled={busy || !records.length} onClick={save}>Save batch</button></div></div>
         <Table columns={[
           { key: "amount", label: "Amount" }, { key: "invoice", label: "Invoice #" },
+          { key: "tax", label: "Tax" }, { key: "employeeCount", label: "Number of Employees" },
+          { key: "approvalEmail", label: "Approval Email" }, { key: "invoiceEmail", label: "Invoice Email" },
+          { key: "package", label: "Package" },
           { key: "mailedDate", label: "Mailed Date" }, { key: "tracking", label: "Tracking #" },
           { key: "note", label: "Note" },
         ]} rows={records} selectable selected={checked} onSelectionChange={setChecked} empty="Add one or more records to the batch." />
@@ -791,7 +805,7 @@ function MailTab({ busy, rows, selected, onSelected, onRefresh, onUpdate }) {
   return (
     <section className="card results-card">
       <div className="card-heading"><div><h2>Unmailed records</h2><p>Regular records need blank tracking and no delivery note; special payments need blank tracking.</p></div><button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh unmailed invoices</button></div>
-      <Table columns={MAIL_COLUMNS.map(([key, label]) => ({ key, label }))} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Refresh the list to load unmailed records." />
+      <Table columns={MAIL_COLUMNS.map(([key, label]) => ({ key, label }))} rows={rows} selectable selected={selected} onSelectionChange={onSelected} empty="Refresh the list to load unmailed records." columnTools />
       <div className="inline-form">
         <label className="field"><span>Mailed Date</span><input type="date" value={mailedDate} onChange={(event) => setMailedDate(event.target.value)} /></label>
         <label className="field"><span>Tracking #</span><input value={tracking} onChange={(event) => setTracking(event.target.value)} /></label>

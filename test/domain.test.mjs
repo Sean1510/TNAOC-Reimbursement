@@ -4,6 +4,7 @@ import {
   findCombinedMatches,
   findInProcess,
   insertInvoiceRelations,
+  insertSpecialPayments,
   normalizeAmount,
   parseInvoiceNumbers,
   upsertInvoicePool,
@@ -63,6 +64,43 @@ test("Invoice Relation adds new pairs, skips existing pairs, and rejects duplica
     /Duplicate invoice relationship/,
   );
   assert.equal(calls.length, queriesBeforeInvalidBatch);
+});
+
+test("Special Payment inserts optional tax, employee, email, and package fields", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      return { rows: [] };
+    },
+  };
+
+  await insertSpecialPayments(client, [{
+    amount: "1,234.50",
+    invoice: " INV-1 ",
+    tax: "10.25",
+    employeeCount: "4",
+    approvalEmail: " approval@example.com ",
+    invoiceEmail: " invoice@example.com ",
+    package: " Package A ",
+    mailedDate: "",
+    tracking: "",
+    note: "",
+  }]);
+
+  const insert = calls.find(({ sql }) => sql.includes('INSERT INTO "TNAOC"."Special Payment"'));
+  assert.deepEqual(insert.values, [
+    "1234.50", "INV-1", "10.25", 4, "approval@example.com",
+    "invoice@example.com", "Package A", null, null, null,
+  ]);
+  assert.match(insert.sql, /"Tax", "Number of Employees", "Approval Email", "Invoice Email", "Package"/);
+
+  calls.length = 0;
+  await assert.rejects(
+    insertSpecialPayments(client, [{ amount: "10", invoice: "INV-2", employeeCount: "1.5" }]),
+    /whole number of employees/,
+  );
+  assert.equal(calls.at(-1).sql, "ROLLBACK");
 });
 
 test("CBS imports insert every invoice field and only update the seven mapped fields on UUID conflicts", async () => {

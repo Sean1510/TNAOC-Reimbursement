@@ -547,10 +547,29 @@ export async function insertSpecialPayments(client, records) {
       const invoice = String(record?.invoice ?? "").trim();
       if (amount === null) throw new Error("Enter a valid amount for each special payment.");
       if (!invoice) throw new Error("Enter an invoice number for each special payment.");
+      const taxInput = String(record?.tax ?? "").trim();
+      const tax = taxInput ? normalizeAmount(taxInput) : null;
+      if (taxInput && tax === null) throw new Error("Enter a valid tax amount for each special payment.");
+      const employeeInput = String(record?.employeeCount ?? "").trim();
+      const employeeCount = employeeInput ? Number(employeeInput) : null;
+      if (employeeInput && (!Number.isSafeInteger(employeeCount) || employeeCount < 0)) {
+        throw new Error("Enter a whole number of employees (zero or greater) for each special payment.");
+      }
       const mailedDate = validateDate(record.mailedDate, "mailed date");
       await client.query(
-        'INSERT INTO "TNAOC"."Special Payment" ("Amount", "Invoice#", "Mailed Date", "Tracking #", "Note") VALUES ($1, $2, $3, $4, $5)',
-        [amount, invoice, mailedDate, String(record.tracking ?? "").trim() || null, String(record.note ?? "").trim() || null],
+        'INSERT INTO "TNAOC"."Special Payment" ("Amount", "Invoice#", "Tax", "Number of Employees", "Approval Email", "Invoice Email", "Package", "Mailed Date", "Tracking #", "Note") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
+        [
+          amount,
+          invoice,
+          tax,
+          employeeCount,
+          String(record.approvalEmail ?? "").trim() || null,
+          String(record.invoiceEmail ?? "").trim() || null,
+          String(record.package ?? "").trim() || null,
+          mailedDate,
+          String(record.tracking ?? "").trim() || null,
+          String(record.note ?? "").trim() || null,
+        ],
       );
     }
     await client.query("COMMIT");
