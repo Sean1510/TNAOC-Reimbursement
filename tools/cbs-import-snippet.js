@@ -43,8 +43,40 @@
     .replace(/\s+/g, " ")
     .trim();
 
+  function findGridDocument(rootDocument) {
+    const visited = new Set();
+    const pending = [rootDocument];
+    while (pending.length) {
+      const current = pending.shift();
+      if (!current || visited.has(current)) continue;
+      visited.add(current);
+      if ([...current.querySelectorAll('[role="grid"]')].some((grid) => {
+        const rows = [...grid.querySelectorAll('[role="row"]')];
+        return rows.some((row) =>
+          [...row.querySelectorAll('[role="columnheader"]')]
+            .some((cell) => normalizedHeader(cell) === "UUID"),
+        );
+      })) {
+        return current;
+      }
+      for (const frame of current.querySelectorAll("iframe")) {
+        try {
+          if (frame.contentDocument) pending.push(frame.contentDocument);
+        } catch {
+          // Ignore frames that are not same-origin with the CBS page.
+        }
+      }
+    }
+    throw new Error(
+      "Could not find the CBS invoice grid. Select the invoice frame and run the snippet there.",
+    );
+  }
+
+  let gridDocument = findGridDocument(document);
+
   function readGrid() {
-    const grids = [...document.querySelectorAll('[role="grid"]')];
+    gridDocument = findGridDocument(document);
+    const grids = [...gridDocument.querySelectorAll('[role="grid"]')];
     for (const grid of grids) {
       const rows = [...grid.querySelectorAll('[role="row"]')];
       const headerRow = rows.find((row) =>
@@ -78,7 +110,7 @@
   }
 
   function activePage() {
-    const active = document.querySelector(
+    const active = gridDocument.querySelector(
       '.ui-paginator-page.ui-state-active, [aria-current="page"]',
     );
     return active?.innerText.trim() ?? "";
@@ -89,7 +121,7 @@
   }
 
   function findNextPage() {
-    return [...document.querySelectorAll('a, button, [role="button"]')].find((element) => {
+    return [...gridDocument.querySelectorAll('a, button, [role="button"]')].find((element) => {
       const label = [
         element.getAttribute("aria-label"),
         element.getAttribute("title"),
