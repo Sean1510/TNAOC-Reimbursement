@@ -50,8 +50,12 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."CBSImportTokens" (
 CREATE TABLE IF NOT EXISTS "TNAOC"."FinanceEPImportTokens" (
   token_hash text PRIMARY KEY,
   expires_at timestamptz NOT NULL,
-  consumed_at timestamptz
+  consumed_at timestamptz,
+  rows_imported integer NOT NULL DEFAULT 0
 );
+
+ALTER TABLE "TNAOC"."FinanceEPImportTokens"
+  ADD COLUMN IF NOT EXISTS rows_imported integer NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePoolImportTokens" (
   token_hash text PRIMARY KEY,
