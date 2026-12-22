@@ -479,7 +479,7 @@ function App() {
               }));
               if (result) {
                 setCbsImportToken(result.token);
-                action.setSuccess("One-time CBS import token created. It expires in 10 minutes.");
+                action.setSuccess("One-time CBS import token created. It expires in 30 minutes.");
               }
             }}
           />}
@@ -493,7 +493,7 @@ function App() {
               }));
               if (result) {
                 setFinanceEpImportToken(result.token);
-                action.setSuccess("One-time FinanceQueryEP import token created. It expires in 10 minutes.");
+                action.setSuccess("FinanceQueryEP import token created. It expires in 30 minutes.");
               }
             }}
           />}
@@ -507,7 +507,7 @@ function App() {
               }));
               if (result) {
                 setInvoicePoolImportToken(result.token);
-                action.setSuccess("One-time Invoice Pool import token created. It expires in 10 minutes.");
+                action.setSuccess("One-time Invoice Pool import token created. It expires in 30 minutes.");
               }
             }}
           />}
@@ -531,7 +531,7 @@ function CbsImportTab({ busy, token, onGenerate }) {
       </div>
       {token && (
         <label className="field">
-          <span>One-time token (expires after 10 minutes)</span>
+          <span>One-time token (expires after 30 minutes)</span>
           <input
             aria-label="One-time CBS import token"
             autoComplete="off"
@@ -570,9 +570,9 @@ function FinanceEPImportTab({ busy, token, onGenerate }) {
       </div>
       {token && (
         <label className="field">
-          <span>One-time token (expires after 10 minutes)</span>
+          <span>Import token (expires after 30 minutes; supports batches up to 50,000 rows)</span>
           <input
-            aria-label="One-time FinanceQueryEP import token"
+            aria-label="FinanceQueryEP import token"
             autoComplete="off"
             readOnly
             value={token}
@@ -586,7 +586,7 @@ function FinanceEPImportTab({ busy, token, onGenerate }) {
           <li>Set the desired filters in FCMS Finance Query EP; the snippet imports all rows currently returned by those filters.</li>
           <li>Generate a token here, then open browser DevTools on the FCMS page.</li>
           <li>Open Sources &gt; Snippets, paste <code>tools/finance-query-ep-import-snippet.js</code>, and run it from the FCMS page. The snippet finds the Finance Query EP results frame automatically.</li>
-          <li>Paste the token when prompted and confirm the row count before import.</li>
+          <li>Paste the token when prompted and confirm the row count; the snippet sends large imports in batches using this token.</li>
         </ol>
         <p>Rows match on Doc No. New rows insert FCMS fields; existing rows refresh FCMS fields while preserving Mailed Date, Tracking #, and Note.</p>
         <p>The snippet sends data to the reimbursement API. The Neon connection string stays on the server.</p>
@@ -609,7 +609,7 @@ function InvoicePoolImportTab({ busy, token, onGenerate }) {
       </div>
       {token && (
         <label className="field">
-          <span>One-time token (expires after 10 minutes)</span>
+          <span>One-time token (expires after 30 minutes)</span>
           <input
             aria-label="One-time Invoice Pool import token"
             autoComplete="off"

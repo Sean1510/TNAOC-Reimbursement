@@ -18,7 +18,8 @@ import {
 const { Pool } = pg;
 const COOKIE_NAME = "tnaoc_session";
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
-const CBS_IMPORT_TOKEN_TTL_SECONDS = 10 * 60;
+const CBS_IMPORT_TOKEN_TTL_SECONDS = 30 * 60;
+const FINANCE_EP_IMPORT_MAX_ROWS = 50_000;
 const CBS_IMPORT_ORIGINS = new Set([
   "https://cbsvim.lines.coscoshipping.com",
   "https://cbsfbsso.lines.coscoshipping.com",
@@ -321,17 +322,30 @@ async function route(event) {
       await client.query("BEGIN");
       try {
         const token = await client.query(
-          `UPDATE "TNAOC"."FinanceEPImportTokens"
-           SET consumed_at = NOW()
+          `SELECT rows_imported
+           FROM "TNAOC"."FinanceEPImportTokens"
            WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()
-           RETURNING token_hash`,
+           FOR UPDATE`,
           [tokenHash],
         );
         if (!token.rowCount) {
           await client.query("ROLLBACK");
           return null;
         }
+        const totalRows = Number(token.rows[0].rows_imported) + body.records.length;
+        if (totalRows > FINANCE_EP_IMPORT_MAX_ROWS) {
+          throw new Error(
+            `This FinanceQueryEP import token is limited to ${FINANCE_EP_IMPORT_MAX_ROWS.toLocaleString()} rows.`,
+          );
+        }
         const imported = await upsertFinanceQueryEP(client, body.records);
+        await client.query(
+          `UPDATE "TNAOC"."FinanceEPImportTokens"
+           SET rows_imported = $2,
+               consumed_at = CASE WHEN $3 THEN NOW() ELSE consumed_at END
+           WHERE token_hash = $1`,
+          [tokenHash, totalRows, body.finalBatch === true],
+        );
         await client.query("COMMIT");
         return imported;
       } catch (error) {
@@ -394,7 +408,7 @@ async function route(event) {
       await client.query(`DELETE FROM "TNAOC"."CBSImportTokens"`);
       await client.query(
         `INSERT INTO "TNAOC"."CBSImportTokens" (token_hash, expires_at)
-         VALUES ($1, NOW() + INTERVAL '10 minutes')`,
+         VALUES ($1, NOW() + INTERVAL '30 minutes')`,
         [tokenHash],
       );
     });
@@ -408,7 +422,7 @@ async function route(event) {
       await client.query(`DELETE FROM "TNAOC"."FinanceEPImportTokens"`);
       await client.query(
         `INSERT INTO "TNAOC"."FinanceEPImportTokens" (token_hash, expires_at)
-         VALUES ($1, NOW() + INTERVAL '10 minutes')`,
+         VALUES ($1, NOW() + INTERVAL '30 minutes')`,
         [tokenHash],
       );
     });
@@ -422,7 +436,7 @@ async function route(event) {
       await client.query(`DELETE FROM "TNAOC"."InvoicePoolImportTokens"`);
       await client.query(
         `INSERT INTO "TNAOC"."InvoicePoolImportTokens" (token_hash, expires_at)
-         VALUES ($1, NOW() + INTERVAL '10 minutes')`,
+         VALUES ($1, NOW() + INTERVAL '30 minutes')`,
         [tokenHash],
       );
     });

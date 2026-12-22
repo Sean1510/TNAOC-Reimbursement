@@ -133,6 +133,7 @@
     return null;
   }
 
+  let importedRows = 0;
   try {
     const byDocNo = new Map();
     const seenPages = new Set();
@@ -195,37 +196,56 @@
     }
 
     const records = [...byDocNo.values()];
-    if (records.length > 5000) {
-      throw new Error(`Found ${records.length} rows; the import API limit is 5,000 rows per run.`);
-    }
-    const payload = JSON.stringify({ records });
-    if (new Blob([payload]).size > 4_500_000) {
-      throw new Error("The collected data is too large for one secure request; no rows were imported.");
+    if (records.length > 50000) {
+      throw new Error(`Found ${records.length} rows; the import token limit is 50,000 rows per run.`);
     }
 
-    const token = prompt("Paste the one-time FinanceQueryEP import token from the reimbursement workspace:");
+    const token = prompt("Paste the FinanceQueryEP import token from the reimbursement workspace:");
     if (!token?.trim()) return;
     if (!confirm(
       `Import ${records.length} FinanceQueryEP row(s) from ${pagesRead} page(s)? ` +
-      "Existing Doc No rows will refresh FCMS fields; Mailed Date, Tracking #, and Note are preserved.",
+      "The rows will be sent in batches. Existing Doc No rows will refresh FCMS fields; Mailed Date, Tracking #, and Note are preserved.",
     )) {
       return;
     }
 
     console.info(`FinanceQueryEP import: collected ${records.length} unique rows from ${pagesRead} page(s).`);
-    const response = await fetch(`${apiOrigin}/api/finance-ep/import`, {
-      method: "POST",
-      mode: "cors",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token.trim()}`,
-      },
-      body: payload,
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || `FinanceQueryEP import failed (${response.status}).`);
-    alert(`FinanceQueryEP import complete: ${result.count} row(s) inserted or updated.`);
+    const batchSize = 1000;
+    for (let offset = 0; offset < records.length; offset += batchSize) {
+      const batch = records.slice(offset, offset + batchSize);
+      const finalBatch = offset + batch.length === records.length;
+      const payload = JSON.stringify({ records: batch, finalBatch });
+      if (new Blob([payload]).size > 4_500_000) {
+        throw new Error(`Batch ${Math.floor(offset / batchSize) + 1} is too large for one secure request.`);
+      }
+
+      const response = await fetch(`${apiOrigin}/api/finance-ep/import`, {
+        method: "POST",
+        mode: "cors",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token.trim()}`,
+        },
+        body: payload,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || `FinanceQueryEP import failed (${response.status}).`);
+      }
+      if (result.count !== batch.length) {
+        throw new Error(`Batch ${Math.floor(offset / batchSize) + 1} reported an unexpected imported row count.`);
+      }
+      importedRows += result.count;
+      console.info(
+        `FinanceQueryEP import progress: ${importedRows}/${records.length} row(s) confirmed.`,
+      );
+    }
+    alert(`FinanceQueryEP import complete: ${importedRows} row(s) inserted or updated.`);
   } catch (error) {
-    alert(`FinanceQueryEP import stopped: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    const progress = importedRows
+      ? ` ${importedRows} row(s) were confirmed in earlier batches; you can safely rerun the import because Doc No values are upserted.`
+      : "";
+    alert(`FinanceQueryEP import stopped: ${message}${progress}`);
   }
 })();
