@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -9,8 +9,8 @@ const NAV_GROUPS = [
     hint: "Recommended before payment review",
     tabs: [
       ["cbsImport", "Import CBS Data"],
-      ["financeEpImport", "Import FinanceQueryEP"],
       ["invoicePoolImport", "Import Invoice Pool"],
+      ["financeEpImport", "Import FinanceQueryEP"],
     ],
   },
   {
@@ -228,15 +228,15 @@ function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const run = async (callback) => {
+  const run = async (callback, isCurrent = () => true) => {
     setBusy(true);
     setError("");
     setSuccess("");
     try {
       const result = await callback();
-      return result;
+      return isCurrent() ? result : undefined;
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : String(issue));
+      if (isCurrent()) setError(issue instanceof Error ? issue.message : String(issue));
       return undefined;
     } finally {
       setBusy(false);
@@ -295,6 +295,7 @@ function App() {
   const [financeEpImportToken, setFinanceEpImportToken] = useState("");
   const [invoicePoolImportToken, setInvoicePoolImportToken] = useState("");
   const action = useAction();
+  const currentTab = useRef(tab);
 
   const loadParties = useCallback(async () => {
     const partyResult = await api("/api/parties");
@@ -313,7 +314,11 @@ function App() {
       });
   }, [loadParties]);
 
-  useEffect(() => {
+  // Runs before paint so the previous tab's messages and rows never flash.
+  useLayoutEffect(() => {
+    currentTab.current = tab;
+    action.setError("");
+    action.setSuccess("");
     setSelected([]);
     setRows([]);
     setColumns([]);
@@ -321,7 +326,8 @@ function App() {
   }, [tab]);
 
   const invoke = async (callback, message) => {
-    const result = await action.run(callback);
+    // Drop results that arrive after the user has moved to another tab.
+    const result = await action.run(callback, () => currentTab.current === tab);
     if (result !== undefined && message) action.setSuccess(message(result));
     return result;
   };
@@ -444,7 +450,7 @@ function App() {
               const result = await invoke(() => api("/api/mail", { method: "POST", body: JSON.stringify(payload) }));
               if (result) {
                 setSelected([]);
-                const refreshed = await action.run(() => api("/api/mail?unmailed=true"));
+                const refreshed = await invoke(() => api("/api/mail?unmailed=true"));
                 if (refreshed) {
                   setMailRows(refreshed.records);
                   action.setSuccess(`${result.count} record(s) marked as mailed.`);
