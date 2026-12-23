@@ -74,6 +74,20 @@ function tableCellValue(row, column) {
   return String(Array.isArray(row) ? row[column.key] ?? "" : row[column.key] ?? "");
 }
 
+function tableCellContent(row, column) {
+  const value = tableCellValue(row, column);
+  const digits = value.trim();
+  if (column.label !== "Tracking #" || !/^[0-9]{4} [0-9]{4} [0-9]{4}$/.test(digits)) return value;
+  return (
+    <a
+      href={`https://www.fedex.com/fedextrack/?trknbr=${digits.replaceAll(" ", "")}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Track this parcel on FedEx"
+    >{value}</a>
+  );
+}
+
 function Table({
   columns,
   rows,
@@ -206,7 +220,7 @@ function Table({
                   </td>
                 )}
                 {columns.map((column) => (
-                  <td key={column.key}>{tableCellValue(row, column)}</td>
+                  <td key={column.key}>{tableCellContent(row, column)}</td>
                 ))}
               </tr>
             ))}

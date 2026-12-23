@@ -95,6 +95,8 @@ th { position: sticky; top: 0; background: #f2f6f9; color: #4b6378; z-index: 1; 
 th, td { padding: 10px 11px; border-right: 1px solid #edf1f4; }
 th:last-child, td:last-child { border-right: 0; }
 td { color: #314b60; border-bottom: 1px solid #edf1f4; max-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+td a { color: var(--blue); white-space: nowrap; }
+td a:hover { color: var(--blue-dark); }
 tbody tr:nth-child(even) { background: #f9fbfc; }
 tbody tr:hover { background: #f0f7fc; }
 tbody tr:last-child td { border-bottom: 0; }
