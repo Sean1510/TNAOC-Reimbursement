@@ -50,7 +50,7 @@ test("Invoice Relation adds new pairs, skips existing pairs, and rejects duplica
     { selfMadeInvoice: "Already linked", actualInvoice: "INV-1" },
     { selfMadeInvoice: "NEW-1", actualInvoice: "INV-2" },
   ]);
-  assert.deepEqual(result, { added: 1, skipped: 1 });
+  assert.deepEqual(result, { added: 1, updated: 0, skipped: 1 });
   assert.equal(calls.filter(({ sql }) => sql.includes('INSERT INTO "TNAOC"."Invoice Relation"')).length, 2);
   assert.match(calls[1].sql, /WHERE NOT EXISTS/);
   assert.deepEqual(calls.at(-1), { sql: "COMMIT", values: undefined });

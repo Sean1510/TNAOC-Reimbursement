@@ -133,7 +133,7 @@ export async function fetchRegularData(client) {
       'SELECT "Doc No" AS document_no, "Amount" AS amount, "Payee" AS payee, "Paid Amt" AS paid_amount, "Status" AS status, "Mailed Date" AS mailed_date, "Tracking #" AS tracking, "Note" AS note, "SR Status" AS sr_status, "App" AS app FROM "TNAOC"."FinanceQueryEP"',
     ),
     client.query(
-      'SELECT "Self-Made Invoice#" AS self_made_invoice, "Actual Invoice#" AS actual_invoice FROM "TNAOC"."Invoice Relation"',
+      'SELECT "Self-Made Invoice#" AS self_made_invoice, "Actual Invoice#" AS actual_invoice, "Actual Payee" AS actual_payee FROM "TNAOC"."Invoice Relation"',
     ),
   ]);
 
@@ -190,11 +190,19 @@ export async function fetchRegularData(client) {
 
   const relatedInvoices = new Map();
   const relatedInvoiceLabels = new Map();
+  const actualPayees = new Map();
   for (const row of relationResult.rows) {
     const key = normalize(row.self_made_invoice);
     const actualKey = normalize(row.actual_invoice);
     const actual = display(row.actual_invoice);
     if (!key || !actualKey) continue;
+    const payee = normalize(row.actual_payee);
+    if (payee) {
+      for (const invoiceKey of [key, actualKey]) {
+        if (!actualPayees.has(invoiceKey)) actualPayees.set(invoiceKey, []);
+        actualPayees.get(invoiceKey).push(payee);
+      }
+    }
     if (!relatedInvoices.has(key)) relatedInvoices.set(key, []);
     if (!relatedInvoices.get(key).some((item) => normalize(item) === actualKey)) {
       relatedInvoices.get(key).push(actual);
@@ -211,6 +219,7 @@ export async function fetchRegularData(client) {
     combinedDocuments,
     relatedInvoices,
     relatedInvoiceLabels,
+    actualPayees,
   };
 }
 
@@ -279,6 +288,11 @@ function regularRowsForInvoice(invoiceNo, data) {
   return results;
 }
 
+function hasActualPayee(data, invoiceNo, partyKey) {
+  return (data.actualPayees.get(normalize(invoiceNo)) ?? [])
+    .some((payee) => payee.includes(partyKey));
+}
+
 function hasAmount(data, invoiceNo, relatedInvoice, wantedAmount) {
   const keys = [normalize(invoiceNo), normalize(relatedInvoice)].filter(Boolean);
   const amounts = [];
@@ -332,7 +346,8 @@ export async function findRegularMatches(data, invoices, amountFilter, partyFilt
         continue;
       }
       if (amountFilter !== null && !hasAmount(data, row[2], row[3], amountFilter)) continue;
-      if (partyKey && !normalize(row[5]).includes(partyKey)) continue;
+      if (partyKey && !normalize(row[5]).includes(partyKey) &&
+        !hasActualPayee(data, row[2], partyKey)) continue;
       rows.push(row.slice(0, 20));
     }
   }
@@ -361,9 +376,13 @@ export async function findSpecialMatches(client, invoices, amountFilter) {
 export async function findCombinedMatches(client, invoices, amountFilter, partyFilter) {
   const data = await fetchRegularData(client);
   const regular = await findRegularMatches(data, invoices, amountFilter, partyFilter);
-  const special = invoices.length || amountFilter !== null
+  const partyKey = normalize(partyFilter);
+  const narrowed = invoices.length > 0 || amountFilter !== null;
+  let special = narrowed || partyKey
     ? await findSpecialMatches(client, invoices, amountFilter)
     : [];
+  // A payee-only search returns special payments linked through Actual Payee.
+  if (!narrowed) special = special.filter((row) => hasActualPayee(data, row[2], partyKey));
   const rows = regular.filter((row) => !(row[0] === "Regular" && row[11] === "Not found"));
   rows.push(...special);
   if (invoices.length && amountFilter === null && !partyFilter) {
@@ -600,7 +619,11 @@ export async function insertInvoiceRelations(client, records) {
     if (!actualInvoice || actualInvoice.length > 500) {
       throw new Error(`Invoice relationship ${index + 1} must have a valid Actual Invoice#.`);
     }
-    return { selfMadeInvoice, actualInvoice };
+    const actualPayee = String(record.actualPayee ?? "").trim();
+    if (actualPayee.length > 500) {
+      throw new Error(`Invoice relationship ${index + 1} has an Actual Payee that is too long.`);
+    }
+    return { selfMadeInvoice, actualInvoice, actualPayee };
   });
 
   const pairs = new Set();
@@ -616,12 +639,13 @@ export async function insertInvoiceRelations(client, records) {
 
   let added = 0;
   let skipped = 0;
+  let updated = 0;
   await client.query("BEGIN");
   try {
     for (const record of normalized) {
       const { rows } = await client.query(
-        `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#")
-         SELECT $1, $2
+        `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#", "Actual Payee")
+         SELECT $1, $2, $3::text
          WHERE NOT EXISTS (
            SELECT 1
            FROM "TNAOC"."Invoice Relation"
@@ -629,17 +653,35 @@ export async function insertInvoiceRelations(client, records) {
              AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2)
          )
          RETURNING "ID"`,
-        [record.selfMadeInvoice, record.actualInvoice],
+        [record.selfMadeInvoice, record.actualInvoice, record.actualPayee || null],
       );
-      if (rows.length) added += 1;
-      else skipped += 1;
+      if (rows.length) {
+        added += 1;
+        continue;
+      }
+      if (record.actualPayee) {
+        const changed = await client.query(
+          `UPDATE "TNAOC"."Invoice Relation"
+           SET "Actual Payee" = $3::text
+           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1)
+             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2)
+             AND "Actual Payee" IS DISTINCT FROM $3::text
+           RETURNING "ID"`,
+          [record.selfMadeInvoice, record.actualInvoice, record.actualPayee],
+        );
+        if (changed.rows.length) {
+          updated += 1;
+          continue;
+        }
+      }
+      skipped += 1;
     }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   }
-  return { added, skipped };
+  return { added, updated, skipped };
 }
 
 function normalizeCBSInvoice(record, index) {
