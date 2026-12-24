@@ -645,12 +645,12 @@ export async function insertInvoiceRelations(client, records) {
     for (const record of normalized) {
       const { rows } = await client.query(
         `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#", "Actual Payee")
-         SELECT $1, $2, $3::text
+         SELECT $1::text, $2::text, $3::text
          WHERE NOT EXISTS (
            SELECT 1
            FROM "TNAOC"."Invoice Relation"
-           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1)
-             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2)
+           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1::text)
+             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2::text)
          )
          RETURNING "ID"`,
         [record.selfMadeInvoice, record.actualInvoice, record.actualPayee || null],
