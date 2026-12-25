@@ -383,14 +383,6 @@ function App() {
         <div className="topbar-right">
           <span className="secure-label"><i /> Secure workspace</span>
           <button className="button button-light button-small" onClick={signOut}>Sign out</button>
-          <button
-            className="button button-light button-small"
-            type="button"
-            aria-controls="workspace-sidebar"
-            aria-expanded={sidebarVisible}
-            aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
-            onClick={() => setSidebarVisible((visible) => !visible)}
-          >{sidebarVisible ? "<<" : ">>"}</button>
         </div>
       </header>
       <div className={`workspace ${sidebarVisible ? "" : "sidebar-hidden"}`}>
@@ -420,6 +412,14 @@ function App() {
             <span className="connection-dot" /> Connected to reimbursement data
           </div>
         </aside>
+        <button
+          className="button button-light button-small sidebar-toggle"
+          type="button"
+          aria-controls="workspace-sidebar"
+          aria-expanded={sidebarVisible}
+          aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+          onClick={() => setSidebarVisible((visible) => !visible)}
+        >{sidebarVisible ? "<<" : ">>"}</button>
         <main className="content">
           <div className="page-heading">
             <div>
