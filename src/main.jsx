@@ -301,6 +301,7 @@ function Login({ onLogin }) {
 
 function App() {
   const [authenticated, setAuthenticated] = useState(null);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
   const [tab, setTab] = useState("search");
   const [parties, setParties] = useState([]);
   const [rows, setRows] = useState([]);
@@ -380,12 +381,20 @@ function App() {
           <span><strong>TNAOC</strong><small>Reimbursement</small></span>
         </a>
         <div className="topbar-right">
+          <button
+            className="button button-light button-small"
+            type="button"
+            aria-controls="workspace-sidebar"
+            aria-expanded={sidebarVisible}
+            aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+            onClick={() => setSidebarVisible((visible) => !visible)}
+          >{sidebarVisible ? "Hide menu" : "Show menu"}</button>
           <span className="secure-label"><i /> Secure workspace</span>
           <button className="button button-light button-small" onClick={signOut}>Sign out</button>
         </div>
       </header>
-      <div className="workspace">
-        <aside className="sidebar">
+      <div className={`workspace ${sidebarVisible ? "" : "sidebar-hidden"}`}>
+        <aside className="sidebar" id="workspace-sidebar" aria-hidden={!sidebarVisible}>
           <p className="eyebrow side-eyebrow">WORKSPACE</p>
           <nav aria-label="Workspace sections">
             {NAV_GROUPS.map((group) => (
