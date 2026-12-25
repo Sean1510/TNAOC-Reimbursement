@@ -420,7 +420,7 @@ function App() {
             if (result) {
               setRows(result.rows);
               setColumns(result.columns.map((label, index) => ({ key: index, label })));
-              action.setSuccess(`${result.rows.length} matching record(s) found.${result.partyAppliesToRegularOnly ? " Vendor/payee applies only to regular records; special payments match by amount or invoice." : ""}`);
+              action.setSuccess(`${result.rows.length} matching record(s) found.${result.partyAppliesToRegularOnly ? " Vendor/payee also matches Actual Payee from Invoice Relations." : ""}`);
             }
           }} onClear={() => { setRows([]); setColumns([]); action.setError(""); action.setSuccess(""); }} rows={rows} columns={columns} selected={selected} onSelected={setSelected} />}
           {tab === "process" && <ProcessTab busy={action.busy} rows={rows} columns={columns} selected={selected} onSelected={setSelected} onRefresh={async () => {
@@ -436,15 +436,16 @@ function App() {
             if (result) action.setSuccess(`${result.count} Special Payment record(s) added.`);
             return result;
           }} />}
-          {tab === "invoiceRelations" && <InvoiceRelationsTab busy={action.busy} onSave={async (records) => {
+          {tab === "invoiceRelations" && <InvoiceRelationsTab parties={parties} busy={action.busy} onSave={async (records) => {
             const result = await invoke(() => api("/api/invoice-relations", {
               method: "POST",
               body: JSON.stringify({ records }),
             }));
             if (result) {
               action.setSuccess(
-                `${result.added} Invoice Relation pair(s) added; ${result.skipped} existing pair(s) skipped.`,
+                `${result.added} Invoice Relation pair(s) added; ${result.updated} payee(s) updated; ${result.skipped} existing pair(s) skipped.`,
               );
+              loadParties().catch(() => {});
             }
             return result;
           }} />}
@@ -670,7 +671,7 @@ function SearchTab({ parties, busy, onSearch, onClear, rows, columns, selected, 
           <label className="field"><span>Vendor / Payee contains</span><input list="party-options" placeholder="Choose or type a name" value={party} onChange={(event) => setParty(event.target.value)} /><datalist id="party-options">{parties.map((name) => <option key={name} value={name} />)}</datalist></label>
           <label className="field field-wide"><span>Invoice number(s)</span><textarea rows="3" placeholder="One per line, or separated by commas or semicolons" value={invoices} onChange={(event) => setInvoices(event.target.value)} /></label>
           <div className="form-actions"><button className="button button-primary" disabled={busy}>Check all payments</button><button type="button" className="button button-light" onClick={() => { setAmount(""); setParty(""); setInvoices(""); onClear(); }}>Clear</button></div>
-          <p className="helper-text field-wide">Vendor/payee applies to regular records only. Special payments are matched by amount or invoice number.</p>
+          <p className="helper-text field-wide">Vendor/payee also matches Actual Payee from Invoice Relations. On its own, it finds special payments only through Actual Payee.</p>
         </form>
       </section>
       <section className="card results-card"><div className="card-heading"><div><h2>Payment results</h2><p>{rows.length ? `${rows.length} row(s)` : "Run a search to see matching records."}</p></div></div><Table columns={columns} rows={rows} selectable selected={selected} onSelectionChange={onSelected} columnTools /></section>
@@ -746,8 +747,8 @@ function SpecialTab({ busy, onSave }) {
   );
 }
 
-function InvoiceRelationsTab({ busy, onSave }) {
-  const [form, setForm] = useState({ selfMadeInvoice: "", actualInvoice: "" });
+function InvoiceRelationsTab({ parties, busy, onSave }) {
+  const [form, setForm] = useState({ selfMadeInvoice: "", actualInvoice: "", actualPayee: "" });
   const [records, setRecords] = useState([]);
   const [checked, setChecked] = useState([]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -755,7 +756,7 @@ function InvoiceRelationsTab({ busy, onSave }) {
     event.preventDefault();
     if (!form.selfMadeInvoice.trim() || !form.actualInvoice.trim()) return;
     setRecords((current) => [...current, { ...form, id: crypto.randomUUID() }]);
-    setForm({ selfMadeInvoice: "", actualInvoice: "" });
+    setForm({ selfMadeInvoice: "", actualInvoice: "", actualPayee: "" });
   };
   const save = async () => {
     const result = await onSave(records);
@@ -782,11 +783,16 @@ function InvoiceRelationsTab({ busy, onSave }) {
             <span>Actual Invoice#</span>
             <input required maxLength={500} value={form.actualInvoice} onChange={(event) => update("actualInvoice", event.target.value)} />
           </label>
+          <label className="field">
+            <span>Actual Payee <em>optional</em></span>
+            <input list="relation-payee-options" maxLength={500} value={form.actualPayee} onChange={(event) => update("actualPayee", event.target.value)} />
+            <datalist id="relation-payee-options">{parties.map((name) => <option key={name} value={name} />)}</datalist>
+          </label>
           <div className="form-actions">
             <button className="button button-light">Add to batch</button>
           </div>
         </form>
-        <p className="helper-text">Existing invoice pairs are skipped. New pairs are added to TNAOC Invoice Relation.</p>
+        <p className="helper-text">New pairs are added to TNAOC Invoice Relation. For an existing pair, entering an Actual Payee updates it.</p>
       </section>
       <section className="card results-card">
         <div className="card-heading">
@@ -807,6 +813,7 @@ function InvoiceRelationsTab({ busy, onSave }) {
           columns={[
             { key: "selfMadeInvoice", label: "Self-Made Invoice#" },
             { key: "actualInvoice", label: "Actual Invoice#" },
+            { key: "actualPayee", label: "Actual Payee" },
           ]}
           rows={records}
           selectable

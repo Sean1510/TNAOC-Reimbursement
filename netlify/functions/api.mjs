@@ -451,6 +451,7 @@ async function route(event) {
           SELECT "Vendor" AS party FROM "TNAOC"."CBSInvoices"
           UNION ALL SELECT "Vender" FROM "TNAOC"."InvoicePool"
           UNION ALL SELECT "Payee" FROM "TNAOC"."FinanceQueryEP"
+          UNION ALL SELECT "Actual Payee" FROM "TNAOC"."Invoice Relation"
         ) AS parties
         WHERE party IS NOT NULL AND BTRIM(party) <> ''
         ORDER BY party
