@@ -3,6 +3,7 @@ import pg from "pg";
 import {
   findCombinedMatches,
   findInProcess,
+  findInvoicePoolCommentRecords,
   findMailRecords,
   insertInvoiceRelations,
   insertSpecialPayments,
@@ -11,6 +12,7 @@ import {
   upsertFinanceQueryEP,
   upsertInvoicePool,
   upsertCBSInvoices,
+  updateInvoicePoolComments,
   updateDeliveryNote,
   updateMailDetails,
 } from "./lib/domain.mjs";
@@ -459,6 +461,31 @@ async function route(event) {
       return rows.map((row) => row.party);
     });
     return json(200, { values });
+  }
+
+  if (path === "/api/invoice-pool/comments" && method === "GET") {
+    const records = await withClient(findInvoicePoolCommentRecords);
+    return json(200, {
+      columns: [
+        ["invoice", "Invoice number"],
+        ["invoice_code", "Invoice code"],
+        ["vendor", "Vendor"],
+        ["amount", "Billing amount"],
+        ["currency", "Currency"],
+        ["detail", "Detail"],
+        ["invoice_category", "Invoice category"],
+        ["billing_date", "Billing date"],
+        ["comments", "Comments"],
+      ],
+      records,
+    });
+  }
+
+  if (path === "/api/invoice-pool/comments" && method === "PUT") {
+    const count = await withClient((client) =>
+      updateInvoicePoolComments(client, body.records),
+    );
+    return json(200, { count });
   }
 
   if (path === "/api/search" && method === "POST") {
