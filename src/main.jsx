@@ -381,6 +381,8 @@ function App() {
           <span><strong>TNAOC</strong><small>Reimbursement</small></span>
         </a>
         <div className="topbar-right">
+          <span className="secure-label"><i /> Secure workspace</span>
+          <button className="button button-light button-small" onClick={signOut}>Sign out</button>
           <button
             className="button button-light button-small"
             type="button"
@@ -389,8 +391,6 @@ function App() {
             aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
             onClick={() => setSidebarVisible((visible) => !visible)}
           >{sidebarVisible ? "<<" : ">>"}</button>
-          <span className="secure-label"><i /> Secure workspace</span>
-          <button className="button button-light button-small" onClick={signOut}>Sign out</button>
         </div>
       </header>
       <div className={`workspace ${sidebarVisible ? "" : "sidebar-hidden"}`}>
