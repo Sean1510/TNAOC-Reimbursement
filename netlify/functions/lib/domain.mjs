@@ -663,8 +663,8 @@ export async function insertInvoiceRelations(client, records) {
         const changed = await client.query(
           `UPDATE "TNAOC"."Invoice Relation"
            SET "Actual Payee" = $3::text
-           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1)
-             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2)
+           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1::text)
+             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2::text)
              AND "Actual Payee" IS DISTINCT FROM $3::text
            RETURNING "ID"`,
           [record.selfMadeInvoice, record.actualInvoice, record.actualPayee],
