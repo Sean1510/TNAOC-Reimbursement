@@ -131,6 +131,11 @@ END $$;
 CREATE INDEX IF NOT EXISTS "InvoicePool_ref_reim_no_idx"
   ON "TNAOC"."InvoicePool" ("Ref Reim No#");
 
+CREATE TABLE IF NOT EXISTS "TNAOC"."InvoicePoolComments" (
+  "Inv No#" text PRIMARY KEY,
+  "Comments" text NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS "TNAOC"."FinanceQueryEP" (
   "Voucher Number" text,
   "Doc No" text PRIMARY KEY,

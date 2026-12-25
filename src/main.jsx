@@ -28,6 +28,7 @@ const NAV_GROUPS = [
       ["special", "Add Special Payment"],
       ["unmailed", "Unmailed Invoices"],
       ["notes", "Delivery Notes"],
+      ["invoicePoolComments", "Invoice Pool Comments"],
       ["invoiceRelations", "Invoice Relations"],
     ],
   },
@@ -305,6 +306,8 @@ function App() {
   const [rows, setRows] = useState([]);
   const [columns, setColumns] = useState([]);
   const [mailRows, setMailRows] = useState([]);
+  const [invoicePoolCommentRows, setInvoicePoolCommentRows] = useState([]);
+  const [invoicePoolCommentColumns, setInvoicePoolCommentColumns] = useState([]);
   const [selected, setSelected] = useState([]);
   const [cbsImportToken, setCbsImportToken] = useState("");
   const [financeEpImportToken, setFinanceEpImportToken] = useState("");
@@ -338,6 +341,8 @@ function App() {
     setRows([]);
     setColumns([]);
     setMailRows([]);
+    setInvoicePoolCommentRows([]);
+    setInvoicePoolCommentColumns([]);
   }, [tab]);
 
   const invoke = async (callback, message) => {
@@ -489,6 +494,36 @@ function App() {
             onSave={async (target, note) => {
               const result = await invoke(() => api("/api/mail/note", { method: "PUT", body: JSON.stringify({ target, note }) }));
               if (result) action.setSuccess("Delivery note saved.");
+            }}
+          />}
+          {tab === "invoicePoolComments" && <InvoicePoolCommentsTab
+            busy={action.busy}
+            rows={invoicePoolCommentRows}
+            columns={invoicePoolCommentColumns}
+            selected={selected}
+            onSelected={setSelected}
+            onRefresh={async () => {
+              const result = await invoke(() => api("/api/invoice-pool/comments"));
+              if (result) {
+                setInvoicePoolCommentRows(result.records);
+                setInvoicePoolCommentColumns(result.columns.map(([key, label]) => ({ key, label })));
+                action.setSuccess(`${result.records.length} Invoice Pool record(s) with no reimbursement reference.`);
+              }
+            }}
+            onSave={async (records) => {
+              const result = await invoke(() => api("/api/invoice-pool/comments", {
+                method: "PUT",
+                body: JSON.stringify({ records }),
+              }));
+              if (result) {
+                setSelected([]);
+                const refreshed = await invoke(() => api("/api/invoice-pool/comments"));
+                if (refreshed) {
+                  setInvoicePoolCommentRows(refreshed.records);
+                  setInvoicePoolCommentColumns(refreshed.columns.map(([key, label]) => ({ key, label })));
+                  action.setSuccess(`Comments saved for ${result.count} invoice(s).`);
+                }
+              }
             }}
           />}
           {tab === "cbsImport" && <CbsImportTab
@@ -865,6 +900,46 @@ function NotesTab({ busy, rows, selected, onSelected, onRefresh, onSave }) {
         <label className="field"><span>Delivery note {current ? `— ${current.invoice || current.key}` : "— select exactly one record"}</span><textarea rows="3" disabled={!current} value={note} onChange={(event) => setNote(event.target.value)} /></label>
         <button className="button button-primary" disabled={busy || !current} onClick={() => onSave({ table: current.table, key: current.key }, note)}>Save note</button>
       </div>
+    </section>
+  );
+}
+
+function InvoicePoolCommentsTab({ busy, rows, columns, selected, onSelected, onRefresh, onSave }) {
+  const [comments, setComments] = useState("");
+  const selectedRows = selected.map((index) => rows[index]).filter(Boolean);
+  const selectedComments = selectedRows.length &&
+    selectedRows.every((row) => row.comments === selectedRows[0].comments)
+    ? selectedRows[0].comments
+    : "";
+  const selectionKey = selected.join(",");
+  useEffect(() => setComments(selectedComments), [selectionKey, selectedComments]);
+  return (
+    <section className="card results-card">
+      <div className="card-heading">
+        <div><h2>Invoice Pool records without a reimbursement reference</h2><p>Comments are loaded from Special Payment when an invoice matches; otherwise they come from the Invoice Pool comments table.</p></div>
+        <button className="button button-primary" disabled={busy} onClick={onRefresh}>Refresh records</button>
+      </div>
+      <Table
+        columns={columns}
+        rows={rows}
+        selectable
+        selected={selected}
+        onSelectionChange={onSelected}
+        empty="Refresh the list to load Invoice Pool records."
+        columnTools
+      />
+      <div className="note-editor">
+        <label className="field">
+          <span>Comments {selectedRows.length ? `— ${selectedRows.length} record(s) selected` : "— select one or more records"}</span>
+          <textarea rows="3" disabled={!selectedRows.length} value={comments} onChange={(event) => setComments(event.target.value)} />
+        </label>
+        <button
+          className="button button-primary"
+          disabled={busy || !selectedRows.length}
+          onClick={() => onSave(selectedRows.map((row) => ({ invoice: row.invoice, comments })))}
+        >Save comments</button>
+      </div>
+      <p className="helper-text">Saving applies the text to every selected invoice. It updates Special Payment&apos;s Note when that invoice exists there; otherwise it creates or updates the Invoice Pool comment. Existing comments can be replaced or cleared.</p>
     </section>
   );
 }

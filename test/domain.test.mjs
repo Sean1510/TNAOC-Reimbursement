@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   findCombinedMatches,
   findInProcess,
+  findInvoicePoolCommentRecords,
   insertInvoiceRelations,
   insertSpecialPayments,
   normalizeAmount,
@@ -10,6 +11,7 @@ import {
   upsertInvoicePool,
   upsertFinanceQueryEP,
   upsertCBSInvoices,
+  updateInvoicePoolComments,
   validateDate,
 } from "../netlify/functions/lib/domain.mjs";
 
@@ -344,6 +346,89 @@ test("Invoice Pool imports reject missing invoice keys, invalid dates, and dupli
   record["Inv No#"] = null;
   await assert.rejects(upsertInvoicePool(client, [record]), /must have a valid Inv No#/);
   assert.equal(queries, 0);
+});
+
+test("Invoice Pool comment results include only null reimbursement references and resolve comments by invoice", async () => {
+  let sql;
+  const client = {
+    async query(query) {
+      sql = query;
+      return {
+        rows: [{
+          invoice: "INV-1",
+          invoice_code: "CODE-1",
+          vendor: "Vendor A",
+          amount: "100.00",
+          currency: "USD",
+          detail: "Office supplies",
+          invoice_category: "Admin",
+          billing_date: new Date("2026-12-11T00:00:00.000Z"),
+          comments: "Follow up",
+        }],
+      };
+    },
+  };
+
+  const records = await findInvoicePoolCommentRecords(client);
+  assert.match(sql, /"Ref Reim No#" IS NULL/);
+  assert.match(sql, /"TNAOC"\."Special Payment"/);
+  assert.match(sql, /"TNAOC"\."InvoicePoolComments"/);
+  assert.deepEqual(records[0], {
+    invoice: "INV-1",
+    invoice_code: "CODE-1",
+    vendor: "Vendor A",
+    amount: "100.00",
+    currency: "USD",
+    detail: "Office supplies",
+    invoice_category: "Admin",
+    billing_date: "2026-12-11",
+    comments: "Follow up",
+    key: "INV-1\u00002026-12-11",
+  });
+});
+
+test("Invoice Pool comments update matching Special Payments or upsert/delete standalone comments", async () => {
+  const calls = [];
+  const client = {
+    async query(sql, values) {
+      calls.push({ sql, values });
+      if (sql.startsWith('UPDATE "TNAOC"."Special Payment"')) {
+        return { rowCount: values[0] === "INV-SP" ? 1 : 0, rows: [] };
+      }
+      return { rowCount: 0, rows: [] };
+    },
+  };
+
+  const count = await updateInvoicePoolComments(client, [
+    { invoice: "INV-SP", comments: "Updated special note" },
+    { invoice: "INV-NEW", comments: "New comment" },
+    { invoice: "INV-NEW", comments: "New comment" },
+    { invoice: "INV-CLEAR", comments: "" },
+  ]);
+
+  assert.equal(count, 3);
+  assert.equal(calls[0].sql, "BEGIN");
+  assert.deepEqual(calls.find(({ sql }) => sql.startsWith('UPDATE "TNAOC"."Special Payment"')).values, [
+    "INV-SP", "Updated special note",
+  ]);
+  assert.match(calls.find(({ sql }) => sql.startsWith('INSERT INTO "TNAOC"."InvoicePoolComments"')).sql, /ON CONFLICT \("Inv No#"\) DO UPDATE/);
+  assert.deepEqual(calls.find(({ sql }) => sql.startsWith('INSERT INTO "TNAOC"."InvoicePoolComments"')).values, [
+    "INV-NEW", "New comment",
+  ]);
+  assert.deepEqual(calls.find(({ sql, values }) =>
+    sql.startsWith('DELETE FROM "TNAOC"."InvoicePoolComments"') && values[0] === "INV-CLEAR",
+  ).values, [
+    "INV-CLEAR",
+  ]);
+  assert.ok(calls.some(({ sql, values }) =>
+    sql.startsWith('DELETE FROM "TNAOC"."InvoicePoolComments"') && values[0] === "INV-SP",
+  ));
+  assert.equal(calls.at(-1).sql, "COMMIT");
+
+  await assert.rejects(
+    updateInvoicePoolComments(client, [{ invoice: "INV-1", comments: 42 }]),
+    /Comments must be text/,
+  );
 });
 
 test("regular payment search and in-process actions preserve reimbursement stages", async () => {

@@ -527,6 +527,99 @@ export async function findMailRecords(client, unmailedOnly = false) {
   return records;
 }
 
+export async function findInvoicePoolCommentRecords(client) {
+  const { rows } = await client.query(`
+    SELECT
+      pool."Inv No#" AS invoice,
+      pool."Inv Code" AS invoice_code,
+      pool."Vender" AS vendor,
+      pool."Billing Amount" AS amount,
+      pool."Currency Code" AS currency,
+      pool."Detail" AS detail,
+      pool."Invoice Category" AS invoice_category,
+      pool."Billing Date" AS billing_date,
+      COALESCE(NULLIF(BTRIM(special."Note"), ''), comments."Comments", '') AS comments
+    FROM "TNAOC"."InvoicePool" AS pool
+    LEFT JOIN LATERAL (
+      SELECT payment."ID", payment."Note"
+      FROM "TNAOC"."Special Payment" AS payment
+      WHERE payment."Invoice#" = pool."Inv No#"
+      ORDER BY payment."ID" DESC
+      LIMIT 1
+    ) AS special ON TRUE
+    LEFT JOIN "TNAOC"."InvoicePoolComments" AS comments
+      ON comments."Inv No#" = pool."Inv No#"
+    WHERE pool."Ref Reim No#" IS NULL
+    ORDER BY pool."Inv No#", pool."Billing Date"
+  `);
+  return rows.map((row) => ({
+    ...row,
+    invoice: display(row.invoice),
+    amount: display(row.amount),
+    billing_date: display(row.billing_date),
+    comments: display(row.comments),
+    key: `${display(row.invoice)}\u0000${display(row.billing_date)}`,
+  }));
+}
+
+export async function updateInvoicePoolComments(client, records) {
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error("Select at least one Invoice Pool record.");
+  }
+  if (records.length > 200) throw new Error("Update no more than 200 Invoice Pool records at a time.");
+
+  const uniqueRecords = new Map();
+  for (const record of records) {
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      throw new Error("Invalid Invoice Pool comment record.");
+    }
+    const invoice = String(record.invoice ?? "").trim();
+    if (!invoice || invoice.length > 500) {
+      throw new Error("Each Invoice Pool comment record must have a valid invoice number.");
+    }
+    if (typeof record.comments !== "string") {
+      throw new Error("Comments must be text.");
+    }
+    uniqueRecords.set(invoice, record.comments);
+  }
+
+  await client.query("BEGIN");
+  try {
+    for (const [invoice, comments] of uniqueRecords) {
+      const special = await client.query(
+        'UPDATE "TNAOC"."Special Payment" SET "Note" = NULLIF($2, \'\') WHERE "Invoice#" = $1 RETURNING "ID"',
+        [invoice, comments.trim() ? comments : ""],
+      );
+      if (special.rowCount) {
+        await client.query(
+          'DELETE FROM "TNAOC"."InvoicePoolComments" WHERE "Inv No#" = $1',
+          [invoice],
+        );
+        continue;
+      }
+
+      if (comments.trim()) {
+        await client.query(
+          `INSERT INTO "TNAOC"."InvoicePoolComments" ("Inv No#", "Comments")
+           VALUES ($1, $2)
+           ON CONFLICT ("Inv No#") DO UPDATE SET "Comments" = EXCLUDED."Comments"`,
+          [invoice, comments],
+        );
+      } else {
+        await client.query(
+          'DELETE FROM "TNAOC"."InvoicePoolComments" WHERE "Inv No#" = $1',
+          [invoice],
+        );
+      }
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  return uniqueRecords.size;
+}
+
 export async function updateMailDetails(client, targets, mailedDate, tracking) {
   if (!Array.isArray(targets) || !targets.length) throw new Error("Select at least one record.");
   if (targets.length > 200) throw new Error("Update no more than 200 records at a time.");
