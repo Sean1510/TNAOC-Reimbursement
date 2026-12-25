@@ -418,6 +418,7 @@ function App() {
           aria-controls="workspace-sidebar"
           aria-expanded={sidebarVisible}
           aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
+          title={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
           onClick={() => setSidebarVisible((visible) => !visible)}
         >{sidebarVisible ? "<<" : ">>"}</button>
         <main className="content">

@@ -54,13 +54,18 @@ button:disabled { opacity: .58; cursor: not-allowed; }
 .side-foot { color: #8295a6; font-size: 11px; margin: auto 5px 0; padding: 18px 8px 0; border-top: 1px solid #edf1f4; display: flex; align-items: center; gap: 9px; }
 .connection-dot { width: 6px; height: 6px; box-shadow: none; }
 .sidebar-toggle {
-  position: absolute; top: 10px; left: var(--sidebar-width); transform: translateX(-100%);
-  z-index: 5; padding: 6px 8px; border-radius: 6px 0 0 6px;
+  position: fixed; top: 80px; left: var(--sidebar-width); transform: translateX(-100%);
+  z-index: 5; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border-color: #9dc6df; border-radius: 8px 0 0 8px; background: #eaf4fb; color: #125c93;
+  font-size: 14px; font-weight: 800; box-shadow: 0 2px 8px rgba(20, 52, 78, .16);
 }
+.button.sidebar-toggle:hover:not(:disabled) { background: #dceefa; border-color: #58a0ce; }
+.sidebar-toggle:focus-visible { outline: 3px solid #58a0ce; outline-offset: 2px; }
 .workspace.sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
 .workspace.sidebar-hidden .sidebar { display: none; }
-.workspace.sidebar-hidden .sidebar-toggle { left: 0; transform: none; border-radius: 0 6px 6px 0; }
+.workspace.sidebar-hidden .sidebar-toggle { left: 0; transform: none; border-radius: 0 8px 8px 0; }
 .content { min-width: 0; max-width: 1680px; width: 100%; padding: 30px 34px 50px; margin: 0 auto; }
+.workspace.sidebar-hidden .content { padding-left: 60px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 23px; }
 .page-heading h1 { font: 800 26px Manrope, sans-serif; letter-spacing: -.035em; margin: 0; color: #142e46; }
 .page-badge { color: #47718e; font-size: 11px; font-weight: 700; background: #e7f1f8; padding: 6px 10px; border-radius: 100px; }
@@ -85,10 +90,14 @@ button:disabled { opacity: .58; cursor: not-allowed; }
 .form-actions { grid-column: 1 / -1; }
 .button { border: 1px solid transparent; border-radius: 7px; padding: 10px 15px; font-size: 12px; line-height: 1.2; font-weight: 700; transition: background .15s, border-color .15s, transform .15s; }
 .button:not(:disabled):active { transform: translateY(1px); }
+.button.sidebar-toggle { transition: background .15s, border-color .15s; }
+.button.sidebar-toggle:not(:disabled):active { transform: translateX(-100%); }
+.workspace.sidebar-hidden .button.sidebar-toggle:not(:disabled):active { transform: none; }
 .button-primary { background: var(--blue); color: #fff; box-shadow: 0 2px 4px rgba(19, 94, 148, .14); }
 .button-primary:hover:not(:disabled) { background: var(--blue-dark); }
 .button-light { border-color: #d7e1e9; color: #415b70; background: #fff; }
 .button-light:hover:not(:disabled) { background: #f4f8fb; border-color: #bacbd8; }
+.button.sidebar-toggle { border-color: #9dc6df; border-radius: 8px 0 0 8px; background: #eaf4fb; color: #125c93; }
 .button-small { font-size: 11px; padding: 7px 10px; }
 .full-width { width: 100%; padding: 12px; }
 .helper-text { color: #788c9e; font-size: 11px; line-height: 1.5; margin: 12px 0 0; }
@@ -147,12 +156,14 @@ tbody tr:last-child td { border-bottom: 0; }
   .topbar { height: 62px; padding: 0 15px; }
   .secure-label { display: none; }
   .workspace { display: block; min-height: calc(100vh - 62px); }
-  .sidebar { padding: 32px 12px 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .sidebar { padding: 54px 12px 10px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .side-eyebrow, .side-foot { display: none; }
   .sidebar nav { display: flex; width: max-content; gap: 16px; }
-  .sidebar-toggle { left: auto; right: 10px; top: 7px; transform: none; border-radius: 6px; }
-  .workspace.sidebar-hidden .sidebar-toggle { left: auto; right: 10px; transform: none; border-radius: 6px; }
-  .workspace.sidebar-hidden .content { padding-top: 56px; }
+  .sidebar-toggle { left: auto; right: 10px; top: 70px; transform: none; }
+  .button.sidebar-toggle { border-radius: 8px; }
+  .workspace.sidebar-hidden .button.sidebar-toggle { left: auto; right: 10px; transform: none; border-radius: 8px; }
+  .button.sidebar-toggle:not(:disabled):active { transform: none; }
+  .workspace.sidebar-hidden .content { padding-top: 56px; padding-left: 13px; }
   .nav-group { align-content: start; }
   .nav-group-heading { padding: 0 8px 4px; }
   .nav-item { width: auto; white-space: nowrap; padding: 9px 11px; font-size: 11px; }
