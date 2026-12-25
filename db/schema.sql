@@ -174,6 +174,17 @@ CREATE TABLE IF NOT EXISTS "TNAOC"."Invoice Relation" (
 ALTER TABLE "TNAOC"."Invoice Relation"
   ADD COLUMN IF NOT EXISTS "Actual Payee" text;
 
+ALTER TABLE "TNAOC"."Invoice Relation"
+  ALTER COLUMN "Self-Made Invoice#" DROP NOT NULL,
+  ALTER COLUMN "Actual Invoice#" SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "InvoiceRelation_actual_uniq"
+  ON "TNAOC"."Invoice Relation" (LOWER(BTRIM("Actual Invoice#")));
+
+CREATE UNIQUE INDEX IF NOT EXISTS "InvoiceRelation_self_made_uniq"
+  ON "TNAOC"."Invoice Relation" (LOWER(BTRIM("Self-Made Invoice#")))
+  WHERE BTRIM("Self-Made Invoice#") <> '';
+
 CREATE INDEX IF NOT EXISTS "InvoiceRelation_self_made_idx"
   ON "TNAOC"."Invoice Relation" ("Self-Made Invoice#");
 
