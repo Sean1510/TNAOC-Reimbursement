@@ -195,14 +195,15 @@ export async function fetchRegularData(client) {
     const key = normalize(row.self_made_invoice);
     const actualKey = normalize(row.actual_invoice);
     const actual = display(row.actual_invoice);
-    if (!key || !actualKey) continue;
-    const payee = normalize(row.actual_payee);
+    if (!actualKey) continue;
+    const payee = display(row.actual_payee).trim();
     if (payee) {
-      for (const invoiceKey of [key, actualKey]) {
+      for (const invoiceKey of [key, actualKey].filter(Boolean)) {
         if (!actualPayees.has(invoiceKey)) actualPayees.set(invoiceKey, []);
         actualPayees.get(invoiceKey).push(payee);
       }
     }
+    if (!key) continue;
     if (!relatedInvoices.has(key)) relatedInvoices.set(key, []);
     if (!relatedInvoices.get(key).some((item) => normalize(item) === actualKey)) {
       relatedInvoices.get(key).push(actual);
@@ -288,9 +289,18 @@ function regularRowsForInvoice(invoiceNo, data) {
   return results;
 }
 
+function actualPayeesFor(data, invoiceNo) {
+  const key = normalize(invoiceNo);
+  const keys = [key, ...(data.relatedInvoices.get(key) ?? []).map(normalize)];
+  const names = new Map();
+  for (const item of keys) {
+    for (const payee of data.actualPayees.get(item) ?? []) names.set(normalize(payee), payee);
+  }
+  return [...names.values()];
+}
+
 function hasActualPayee(data, invoiceNo, partyKey) {
-  return (data.actualPayees.get(normalize(invoiceNo)) ?? [])
-    .some((payee) => payee.includes(partyKey));
+  return actualPayeesFor(data, invoiceNo).some((payee) => normalize(payee).includes(partyKey));
 }
 
 function hasAmount(data, invoiceNo, relatedInvoice, wantedAmount) {
@@ -308,9 +318,10 @@ function hasAmount(data, invoiceNo, relatedInvoice, wantedAmount) {
   return amounts.some((value) => normalizeAmount(value) === wantedAmount);
 }
 
-export function formatResultRow(row, includeApp = true) {
+export function formatResultRow(row, includeApp = true, actualPayee = "") {
   return [
     ...row.slice(0, 6),
+    actualPayee,
     ...(includeApp ? [row[19]] : []),
     ...row.slice(6, 11),
     row[18],
@@ -398,7 +409,7 @@ export async function findCombinedMatches(client, invoices, amountFilter, partyF
     }
   }
   rows.sort((a, b) => normalize(a[2]).localeCompare(normalize(b[2])) || normalize(a[0]).localeCompare(normalize(b[0])));
-  return rows.map((row) => formatResultRow(row));
+  return rows.map((row) => formatResultRow(row, true, actualPayeesFor(data, row[2]).join(" / ")));
 }
 
 export async function findInProcess(client) {
@@ -436,12 +447,12 @@ export async function findInProcess(client) {
         nextStep = "Waiting for InvoicePool";
         priority = 5;
       }
-      process.push({ row: formatResultRow(row, false), nextStep, priority });
+      process.push({ row: formatResultRow(row, false, actualPayeesFor(data, row[2]).join(" / ")), nextStep, priority });
     }
   }
   for (const row of await findSpecialMatches(client, [], null)) {
     if (!String(row[14]).trim()) {
-      process.push({ row: formatResultRow(row, false), nextStep: "Mail invoice to Vancouver", priority: 2 });
+      process.push({ row: formatResultRow(row, false, actualPayeesFor(data, row[2]).join(" / ")), nextStep: "Mail invoice to Vancouver", priority: 2 });
     }
   }
   process.sort((a, b) => a.priority - b.priority || normalize(a.row[2]).localeCompare(normalize(b.row[2])) || normalize(a.row[0]).localeCompare(normalize(b.row[0])));
@@ -478,6 +489,8 @@ export async function findMailRecords(client, unmailedOnly = false) {
         key: display(ep.document_no),
         amount: display(ep.amount),
         party: display(ep.payee),
+        actualPayee: [...new Set((invoicesByDocument.get(normalize(ep.document_no)) ?? [])
+          .flatMap((invoice) => actualPayeesFor(data, invoice)))].join(" / "),
         status: display(ep.status),
         srStatus: display(ep.sr_status),
         mailedDate: display(ep.mailed_date),
@@ -500,6 +513,7 @@ export async function findMailRecords(client, unmailedOnly = false) {
       key: display(special.id),
       amount: display(special.amount),
       party: "",
+      actualPayee: actualPayeesFor(data, special.invoice).join(" / "),
       status: "",
       srStatus: "",
       mailedDate: display(special.mailed_date),
@@ -613,7 +627,7 @@ export async function insertInvoiceRelations(client, records) {
     }
     const selfMadeInvoice = String(record.selfMadeInvoice ?? "").trim();
     const actualInvoice = String(record.actualInvoice ?? "").trim();
-    if (!selfMadeInvoice || selfMadeInvoice.length > 500) {
+    if (selfMadeInvoice.length > 500) {
       throw new Error(`Invoice relationship ${index + 1} must have a valid Self-Made Invoice#.`);
     }
     if (!actualInvoice || actualInvoice.length > 500) {
@@ -623,18 +637,25 @@ export async function insertInvoiceRelations(client, records) {
     if (actualPayee.length > 500) {
       throw new Error(`Invoice relationship ${index + 1} has an Actual Payee that is too long.`);
     }
+    if (!selfMadeInvoice && !actualPayee) {
+      throw new Error(`Invoice relationship ${index + 1} needs a Self-Made Invoice# or an Actual Payee.`);
+    }
     return { selfMadeInvoice, actualInvoice, actualPayee };
   });
 
-  const pairs = new Set();
+  const actualKeys = new Set();
+  const selfMadeKeys = new Set();
   for (const record of normalized) {
-    const key = `${normalize(record.selfMadeInvoice)}\u0000${normalize(record.actualInvoice)}`;
-    if (pairs.has(key)) {
-      throw new Error(
-        `Duplicate invoice relationship ("${record.selfMadeInvoice}", "${record.actualInvoice}") in this batch.`,
-      );
+    const actualKey = normalize(record.actualInvoice);
+    const selfMadeKey = normalize(record.selfMadeInvoice);
+    if (actualKeys.has(actualKey)) {
+      throw new Error(`Actual Invoice# "${record.actualInvoice}" appears more than once in this batch.`);
     }
-    pairs.add(key);
+    if (selfMadeKey && selfMadeKeys.has(selfMadeKey)) {
+      throw new Error(`Self-Made Invoice# "${record.selfMadeInvoice}" appears more than once in this batch.`);
+    }
+    actualKeys.add(actualKey);
+    if (selfMadeKey) selfMadeKeys.add(selfMadeKey);
   }
 
   let added = 0;
@@ -642,39 +663,48 @@ export async function insertInvoiceRelations(client, records) {
   let updated = 0;
   await client.query("BEGIN");
   try {
-    for (const record of normalized) {
+    for (const { selfMadeInvoice, actualInvoice, actualPayee } of normalized) {
       const { rows } = await client.query(
-        `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#", "Actual Payee")
-         SELECT $1::text, $2::text, $3::text
-         WHERE NOT EXISTS (
-           SELECT 1
-           FROM "TNAOC"."Invoice Relation"
-           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1::text)
-             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2::text)
-         )
-         RETURNING "ID"`,
-        [record.selfMadeInvoice, record.actualInvoice, record.actualPayee || null],
+        `SELECT "ID" AS id, "Self-Made Invoice#" AS self_made_invoice,
+                "Actual Invoice#" AS actual_invoice, "Actual Payee" AS actual_payee
+         FROM "TNAOC"."Invoice Relation"
+         WHERE LOWER(BTRIM("Actual Invoice#")) = LOWER($1::text)
+            OR ($2::text <> '' AND LOWER(BTRIM("Self-Made Invoice#")) = LOWER($2::text))`,
+        [actualInvoice, selfMadeInvoice],
       );
-      if (rows.length) {
+      const existing = rows.find((row) => normalize(row.actual_invoice) === normalize(actualInvoice));
+      const other = rows.find((row) => row !== existing);
+      if (other) {
+        throw new Error(`Self-Made Invoice# "${selfMadeInvoice}" is already linked to Actual Invoice# "${other.actual_invoice}".`);
+      }
+      if (!existing) {
+        await client.query(
+          `INSERT INTO "TNAOC"."Invoice Relation" ("Self-Made Invoice#", "Actual Invoice#", "Actual Payee")
+           VALUES ($1::text, $2::text, $3::text)`,
+          [selfMadeInvoice || null, actualInvoice, actualPayee || null],
+        );
         added += 1;
         continue;
       }
-      if (record.actualPayee) {
-        const changed = await client.query(
-          `UPDATE "TNAOC"."Invoice Relation"
-           SET "Actual Payee" = $3::text
-           WHERE LOWER(BTRIM("Self-Made Invoice#")) = LOWER($1::text)
-             AND LOWER(BTRIM("Actual Invoice#")) = LOWER($2::text)
-             AND "Actual Payee" IS DISTINCT FROM $3::text
-           RETURNING "ID"`,
-          [record.selfMadeInvoice, record.actualInvoice, record.actualPayee],
-        );
-        if (changed.rows.length) {
-          updated += 1;
-          continue;
-        }
+      const currentSelfMade = display(existing.self_made_invoice).trim();
+      const currentPayee = display(existing.actual_payee).trim();
+      if (selfMadeInvoice && currentSelfMade && normalize(currentSelfMade) !== normalize(selfMadeInvoice)) {
+        throw new Error(`Actual Invoice# "${actualInvoice}" is already linked to Self-Made Invoice# "${currentSelfMade}".`);
       }
-      skipped += 1;
+      // Blank inputs keep what is already stored.
+      const nextSelfMade = currentSelfMade || selfMadeInvoice;
+      const nextPayee = actualPayee || currentPayee;
+      if (nextSelfMade === currentSelfMade && nextPayee === currentPayee) {
+        skipped += 1;
+        continue;
+      }
+      await client.query(
+        `UPDATE "TNAOC"."Invoice Relation"
+         SET "Self-Made Invoice#" = $2::text, "Actual Payee" = $3::text
+         WHERE "ID" = $1`,
+        [existing.id, nextSelfMade || null, nextPayee || null],
+      );
+      updated += 1;
     }
     await client.query("COMMIT");
   } catch (error) {

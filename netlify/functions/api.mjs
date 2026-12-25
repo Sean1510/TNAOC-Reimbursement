@@ -477,7 +477,7 @@ async function route(event) {
     );
     return json(200, { columns: [
       "Record type", "Record ID", "Invoice number", "Related invoice", "Amount",
-      "Vendor / Payee", "FinanceQueryEP App", "CBS Status",
+      "Vendor / Payee", "Actual Payee", "FinanceQueryEP App", "CBS Status",
       "InvoicePool Reference Status", "QueryEP Doc No", "Paid Amt", "QueryEP Status",
       "SR Status", "Current stage", "Combined", "Mailing status", "Tracking #",
       "Mailed Date", "Note", "Current status",
@@ -488,7 +488,7 @@ async function route(event) {
     const rows = await withClient(findInProcess);
     return json(200, { columns: [
       "Record type", "Record ID", "Invoice number", "Related invoice", "Amount",
-      "Vendor / Payee", "CBS Status", "InvoicePool Reference Status",
+      "Vendor / Payee", "Actual Payee", "CBS Status", "InvoicePool Reference Status",
       "QueryEP Doc No", "Paid Amt", "QueryEP Status", "SR Status", "Current stage",
       "Combined", "Mailing status", "Tracking #", "Mailed Date", "Note",
       "Current status", "Next step",

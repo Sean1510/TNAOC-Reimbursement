@@ -40,6 +40,7 @@ const MAIL_COLUMNS = [
   ["key", "QueryEP Doc No / Special ID"],
   ["amount", "Amount"],
   ["party", "Vendor / Payee"],
+  ["actualPayee", "Actual Payee"],
   ["status", "QueryEP Status"],
   ["srStatus", "SR Status"],
   ["mailedDate", "Mailed Date"],
@@ -443,7 +444,7 @@ function App() {
             }));
             if (result) {
               action.setSuccess(
-                `${result.added} Invoice Relation pair(s) added; ${result.updated} payee(s) updated; ${result.skipped} existing pair(s) skipped.`,
+                `${result.added} Invoice Relation pair(s) added; ${result.updated} record(s) updated; ${result.skipped} unchanged.`,
               );
               loadParties().catch(() => {});
             }
@@ -749,12 +750,17 @@ function SpecialTab({ busy, onSave }) {
 
 function InvoiceRelationsTab({ parties, busy, onSave }) {
   const [form, setForm] = useState({ selfMadeInvoice: "", actualInvoice: "", actualPayee: "" });
+  const [formError, setFormError] = useState("");
   const [records, setRecords] = useState([]);
   const [checked, setChecked] = useState([]);
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const add = (event) => {
     event.preventDefault();
-    if (!form.selfMadeInvoice.trim() || !form.actualInvoice.trim()) return;
+    if (!form.actualInvoice.trim() || (!form.selfMadeInvoice.trim() && !form.actualPayee.trim())) {
+      setFormError("Enter Actual Invoice#, plus Self-Made Invoice#, Actual Payee, or both.");
+      return;
+    }
+    setFormError("");
     setRecords((current) => [...current, { ...form, id: crypto.randomUUID() }]);
     setForm({ selfMadeInvoice: "", actualInvoice: "", actualPayee: "" });
   };
@@ -771,28 +777,29 @@ function InvoiceRelationsTab({ parties, busy, onSave }) {
         <div className="card-heading">
           <div>
             <h2>Add invoice relationship</h2>
-            <p>Link a self-made invoice number to its actual invoice number.</p>
+            <p>Link an actual invoice number to a self-made invoice number, an actual payee, or both.</p>
           </div>
         </div>
         <form className="search-form" onSubmit={add}>
           <label className="field">
-            <span>Self-Made Invoice#</span>
-            <input required maxLength={500} value={form.selfMadeInvoice} onChange={(event) => update("selfMadeInvoice", event.target.value)} />
+            <span>Self-Made Invoice# <em>optional with a payee</em></span>
+            <input maxLength={500} value={form.selfMadeInvoice} onChange={(event) => update("selfMadeInvoice", event.target.value)} />
           </label>
           <label className="field">
             <span>Actual Invoice#</span>
             <input required maxLength={500} value={form.actualInvoice} onChange={(event) => update("actualInvoice", event.target.value)} />
           </label>
           <label className="field">
-            <span>Actual Payee <em>optional</em></span>
+            <span>Actual Payee <em>optional with a self-made invoice</em></span>
             <input list="relation-payee-options" maxLength={500} value={form.actualPayee} onChange={(event) => update("actualPayee", event.target.value)} />
             <datalist id="relation-payee-options">{parties.map((name) => <option key={name} value={name} />)}</datalist>
           </label>
+          {formError && <div className="notice notice-error field-wide" role="alert">{formError}</div>}
           <div className="form-actions">
             <button className="button button-light">Add to batch</button>
           </div>
         </form>
-        <p className="helper-text">New pairs are added to TNAOC Invoice Relation. For an existing pair, entering an Actual Payee updates it.</p>
+        <p className="helper-text">Each Actual Invoice# has one record. Saving it again can add a missing Self-Made Invoice# or change the Actual Payee.</p>
       </section>
       <section className="card results-card">
         <div className="card-heading">

@@ -34,38 +34,64 @@ test("mail date accepts supported formats and rejects impossible dates", () => {
   assert.throws(() => validateDate("", "mailed date", true), /Enter mailed date/);
 });
 
-test("Invoice Relation adds new pairs, skips existing pairs, and rejects duplicate batch pairs", async () => {
-  const calls = [];
-  const client = {
-    async query(sql, values) {
-      calls.push({ sql, values });
-      if (sql.includes('INSERT INTO "TNAOC"."Invoice Relation"')) {
-        return { rows: values[0] === "Already linked" ? [] : [{ ID: 1 }] };
-      }
-      return { rows: [] };
-    },
+test("Invoice Relation adds new pairs, fills gaps, and rejects conflicting links", async () => {
+  const relationClient = (existing = []) => {
+    const writes = [];
+    return {
+      writes,
+      async query(sql, values) {
+        if (sql.includes("SELECT")) {
+          return { rows: existing.filter((row) => row.actual_invoice === values[0] ||
+            (values[1] && row.self_made_invoice === values[1])) };
+        }
+        if (/INSERT|UPDATE/.test(sql)) writes.push(values);
+        return { rows: [] };
+      },
+    };
   };
 
-  const result = await insertInvoiceRelations(client, [
-    { selfMadeInvoice: "Already linked", actualInvoice: "INV-1" },
-    { selfMadeInvoice: "NEW-1", actualInvoice: "INV-2" },
-  ]);
-  assert.deepEqual(result, { added: 1, updated: 0, skipped: 1 });
-  assert.equal(calls.filter(({ sql }) => sql.includes('INSERT INTO "TNAOC"."Invoice Relation"')).length, 2);
-  assert.match(calls[1].sql, /WHERE NOT EXISTS/);
-  assert.match(calls[1].sql, /SELECT \$1::text, \$2::text, \$3::text/);
-  assert.doesNotMatch(calls[1].sql, /\$[123](?!::text)/);
-  assert.deepEqual(calls.at(-1), { sql: "COMMIT", values: undefined });
-
-  const queriesBeforeInvalidBatch = calls.length;
-  await assert.rejects(
-    insertInvoiceRelations(client, [
-      { selfMadeInvoice: "INV-1", actualInvoice: "INV-2" },
-      { selfMadeInvoice: " inv-1 ", actualInvoice: "inv-2" },
-    ]),
-    /Duplicate invoice relationship/,
+  const empty = relationClient();
+  assert.deepEqual(
+    await insertInvoiceRelations(empty, [{ actualInvoice: "INV-9", actualPayee: "Vendor B" }]),
+    { added: 1, updated: 0, skipped: 0 },
   );
-  assert.equal(calls.length, queriesBeforeInvalidBatch);
+  assert.deepEqual(empty.writes, [[null, "INV-9", "Vendor B"]]);
+
+  const payeeOnly = relationClient([
+    { id: 1, self_made_invoice: null, actual_invoice: "INV-9", actual_payee: "Vendor B" },
+  ]);
+  assert.deepEqual(
+    await insertInvoiceRelations(payeeOnly, [{ selfMadeInvoice: "SM-9", actualInvoice: "INV-9" }]),
+    { added: 0, updated: 1, skipped: 0 },
+  );
+  assert.deepEqual(payeeOnly.writes, [[1, "SM-9", "Vendor B"]]);
+
+  const linked = relationClient([
+    { id: 2, self_made_invoice: "SM-1", actual_invoice: "INV-1", actual_payee: null },
+  ]);
+  assert.deepEqual(
+    await insertInvoiceRelations(linked, [{ selfMadeInvoice: "SM-1", actualInvoice: "INV-1" }]),
+    { added: 0, updated: 0, skipped: 1 },
+  );
+  for (const record of [
+    { selfMadeInvoice: "SM-1", actualInvoice: "INV-2" },
+    { selfMadeInvoice: "SM-2", actualInvoice: "INV-1" },
+  ]) {
+    await assert.rejects(insertInvoiceRelations(linked, [record]), /already linked/);
+  }
+  assert.deepEqual(linked.writes, []);
+
+  await assert.rejects(
+    insertInvoiceRelations(linked, [{ actualInvoice: "INV-3" }]),
+    /Self-Made Invoice# or an Actual Payee/,
+  );
+  await assert.rejects(
+    insertInvoiceRelations(linked, [
+      { selfMadeInvoice: "SM-3", actualInvoice: "INV-3" },
+      { actualInvoice: " inv-3 ", actualPayee: "Vendor B" },
+    ]),
+    /more than once/,
+  );
 });
 
 test("Special Payment inserts optional tax, employee, email, and package fields", async () => {
@@ -332,7 +358,10 @@ test("regular payment search and in-process actions preserve reimbursement stage
       if (sql.includes('FROM "TNAOC"."FinanceQueryEP"')) {
         return { rows: [{ document_no: "EP-1", amount: "100.00", payee: "Vendor A", paid_amount: null, status: "Approved", mailed_date: null, tracking: null, note: null, sr_status: "Posted", app: "YIWU XIANG" }] };
       }
-      if (sql.includes('FROM "TNAOC"."Invoice Relation"') || sql.includes('FROM "TNAOC"."Special Payment"')) {
+      if (sql.includes('FROM "TNAOC"."Invoice Relation"')) {
+        return { rows: [{ self_made_invoice: null, actual_invoice: "INV-1", actual_payee: "Jane Doe" }] };
+      }
+      if (sql.includes('FROM "TNAOC"."Special Payment"')) {
         return { rows: [] };
       }
       throw new Error(`Unexpected SQL in test: ${sql}`);
@@ -343,11 +372,14 @@ test("regular payment search and in-process actions preserve reimbursement stage
   assert.equal(results.length, 1);
   assert.equal(results[0][0], "Regular");
   assert.equal(results[0][2], "inv-1");
-  assert.equal(results[0][9], "EP-1");
-  assert.equal(results[0][11], "Approved");
-  assert.equal(results[0][13], "QueryEP");
+  assert.equal(results[0][6], "Jane Doe");
+  assert.equal(results[0][10], "EP-1");
+  assert.equal(results[0][12], "Approved");
+  assert.equal(results[0][14], "QueryEP");
+  assert.equal((await findCombinedMatches(client, [], null, "jane")).length, 1);
 
   const process = await findInProcess(client);
   assert.equal(process.length, 1);
-  assert.equal(process[0][19], "Mail invoice to Vancouver");
+  assert.equal(process[0][6], "Jane Doe");
+  assert.equal(process[0][20], "Mail invoice to Vancouver");
 });
