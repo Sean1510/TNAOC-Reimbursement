@@ -388,7 +388,7 @@ function App() {
             aria-expanded={sidebarVisible}
             aria-label={sidebarVisible ? "Hide sidebar" : "Show sidebar"}
             onClick={() => setSidebarVisible((visible) => !visible)}
-          >{sidebarVisible ? "Hide menu" : "Show menu"}</button>
+          >{sidebarVisible ? "<<" : ">>"}</button>
           <span className="secure-label"><i /> Secure workspace</span>
           <button className="button button-light button-small" onClick={signOut}>Sign out</button>
         </div>
