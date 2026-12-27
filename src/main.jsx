@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import coscoShippingLogo from "./assets/cosco-shipping-logo.webp";
 import "./styles.css";
 
 const NAV_GROUPS = [
@@ -275,7 +276,7 @@ function Login({ onLogin }) {
   return (
     <main className="login-page">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand-mark">T</div>
+        <img className="brand-logo login-logo" src={coscoShippingLogo} alt="COSCO SHIPPING" />
         <p className="eyebrow">TNAOC FINANCE</p>
         <h1>Reimbursement workspace</h1>
         <p className="muted">Enter the access password configured for this Netlify site.</p>
@@ -377,7 +378,7 @@ function App() {
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); setTab("search"); }}>
-          <span className="brand-mark small">T</span>
+          <img className="brand-logo small" src={coscoShippingLogo} alt="COSCO SHIPPING" />
           <span><strong>TNAOC</strong><small>Reimbursement</small></span>
         </a>
         <div className="topbar-right">

@@ -29,8 +29,8 @@ button:disabled { opacity: .58; cursor: not-allowed; }
 .brand > span:last-child { display: grid; gap: 1px; }
 .brand strong { font: 800 14px Manrope, sans-serif; letter-spacing: .12em; }
 .brand small { color: #c3d2df; font-size: 11px; }
-.brand-mark { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; color: white; background: linear-gradient(145deg, #39a2d4, #1766a2); font: 800 22px Manrope, sans-serif; box-shadow: 0 4px 14px rgba(12, 72, 113, .2); }
-.brand-mark.small { width: 38px; height: 38px; border-radius: 11px; font-size: 18px; }
+.brand-logo { display: block; width: auto; height: 46px; padding: 4px; object-fit: contain; background: #fff; border-radius: 6px; }
+.brand-logo.small { height: 38px; padding: 3px; }
 .topbar-right { display: flex; align-items: center; gap: 20px; }
 .secure-label { color: #d0deea; font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .secure-label i, .connection-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #52c696; box-shadow: 0 0 0 3px rgba(82, 198, 150, .14); }
@@ -142,7 +142,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .notice-info { border: 1px solid #d5e6f2; background: #f0f7fc; color: #365e7a; }
 .login-page { min-height: 100vh; padding: 25px; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 20%, #e8f3fa 0, #f3f6f9 52%); }
 .login-card { width: min(100%, 410px); background: white; border: 1px solid #e1e9ef; border-radius: 15px; padding: 34px; box-shadow: 0 16px 46px rgba(21, 54, 80, .1); }
-.login-card .brand-mark { margin-bottom: 21px; }
+.login-card .brand-logo { margin-bottom: 21px; }
 .login-card h1 { font: 800 22px Manrope, sans-serif; letter-spacing: -.03em; margin: 0 0 8px; }
 .login-card > .muted { color: var(--muted); font-size: 13px; line-height: 1.55; margin: 0 0 22px; }
 .login-card .field { margin-bottom: 15px; }
